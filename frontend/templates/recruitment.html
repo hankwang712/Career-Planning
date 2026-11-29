@@ -81,18 +81,32 @@
         </div>
 
         <div class="rp-stack">
-            <section class="rp-card rp-overview-card" aria-labelledby="rpOverviewTitle">
+            <section class="rp-card rp-funnel-card" aria-labelledby="rpOverviewTitle">
                 <header class="rp-card-head">
-                    <div class="rp-card-heading"><h2 id="rpOverviewTitle">进度概览</h2></div>
+                    <div class="rp-card-heading">
+                        <span class="rp-icon-tile" data-tone="accent" aria-hidden="true">
+                            <svg viewBox="0 0 24 24"><path d="M4 5h16l-6.5 7.5V19l-3 1.5v-8z"/></svg>
+                        </span>
+                        <h2 id="rpOverviewTitle">进度概览</h2>
+                    </div>
                 </header>
-                <dl id="rpOverview" class="rp-overview" aria-live="polite">
-                    <div><dt>已导入</dt><dd data-progress="imported">—</dd></div>
-                    <div><dt>清洗通过</dt><dd data-progress="cleaned">—</dd></div>
-                    <div><dt>已评估</dt><dd data-progress="evaluated">—</dd></div>
-                    <div><dt>待审批</dt><dd data-progress="review">—</dd></div>
-                    <div><dt>待准备</dt><dd data-progress="pending">—</dd></div>
-                    <div><dt>材料已准备</dt><dd data-progress="prepared">—</dd></div>
-                </dl>
+                <div id="rpOverview" class="rp-funnel" aria-live="polite">
+                    {% for key, title, icon, tone in [
+                        ('imported', '全网抓取', 'inbox', 'accent'), ('cleaned', '规则清洗', 'filter', 'brass'),
+                        ('evaluated', 'AI评估', 'sparkles', 'info'), ('review', '待审批', 'shield', 'warning'),
+                        ('pending', '待准备', 'file-text', 'accent'), ('prepared', '材料已准备', 'file-text', 'accent')
+                    ] %}
+                    {% if not loop.first %}
+                    <span class="rp-funnel-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span>
+                    {% endif %}
+                    <div class="rp-funnel-tile">
+                        <div class="rp-funnel-tile-top" data-progress-icon="{{ icon }}" data-tone="{{ tone }}">
+                            <span class="rp-funnel-label">{{ title }}</span>
+                        </div>
+                        <div class="rp-funnel-value"><span data-progress="{{ key }}">—</span><span class="rp-funnel-unit">条</span></div>
+                    </div>
+                    {% endfor %}
+                </div>
             </section>
             <section class="rp-card rp-rail-card" aria-labelledby="rpRailTitle">
                 <header class="rp-card-head">

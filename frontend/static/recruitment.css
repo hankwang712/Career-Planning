@@ -262,25 +262,45 @@ html .rp-main .rp-mainaction[data-state="blocked"]:hover:not(:disabled) { backgr
 .rp-card-heading { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .rp-card-heading h2 { font-size: 15.5px; font-weight: 650; color: var(--dr-ink); letter-spacing: 0.01em; white-space: nowrap; }
 
-.rp-overview {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 108px), 1fr));
-    gap: 6px 12px;
-    margin: 0;
-    padding: 10px 20px 14px;
+.rp-funnel {
+    display: flex; align-items: stretch; gap: 4px;
+    padding: 16px 18px 18px;
 }
-.rp-overview > div { padding: 5px 10px; border-inline-start: 2px solid var(--dr-line); }
-.rp-overview dt { font-size: 12px; color: var(--dr-muted); }
-.rp-overview dd {
-    margin: 2px 0 0;
-    color: var(--dr-ink);
-    font-size: 21px;
-    line-height: 1.15;
+.rp-funnel-tile {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    display: grid; align-content: start; gap: 8px;
+    padding: 12px 13px 13px;
+    border: 1px solid var(--dr-line);
+    border-radius: var(--dr-radius);
+    background: var(--dr-surface-soft);
+    transition: border-color 0.2s var(--dr-ease), background-color 0.2s var(--dr-ease), box-shadow 0.2s var(--dr-ease);
+}
+.rp-funnel-tile.is-hot {
+    background: var(--dr-warning-soft);
+    border-color: #ecd9b4;
+    box-shadow: inset 0 0 0 1px rgba(185, 127, 36, 0.12);
+}
+.rp-funnel-tile-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+.rp-funnel-label { color: var(--dr-muted); font-size: 11px; font-weight: 650; letter-spacing: 0.02em; padding-top: 3px; }
+.rp-funnel-value {
+    font-family: var(--rp-font-display);
+    font-size: clamp(22px, 2.6vw, 30px);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+    color: var(--dr-ink);
 }
+.rp-funnel-unit { color: var(--dr-faint); font-size: 10px; font-weight: 600; margin-left: 3px; }
+.rp-funnel-arrow {
+    display: grid; place-items: center;
+    flex: none; width: 18px;
+    color: var(--dr-line-strong);
+}
+.rp-funnel-arrow svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-/* ---------- 执行轨道卡 ---------- */
 .rp-rail-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .rp-resume-slot { position: relative; display: inline-flex; }
 html .rp-main .rp-resume-pill {
@@ -2119,6 +2139,9 @@ html .rp-drawer .rp-rw-foot-primary:hover:not(:disabled) { background: linear-gr
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 1080px) {
+    .rp-funnel { flex-wrap: wrap; }
+    .rp-funnel-tile { flex: 1 1 calc(33% - 8px); min-width: 140px; }
+    .rp-funnel-arrow { display: none; }
 }
 @media (max-width: 860px) {
     .rp-compare { grid-template-columns: minmax(0, 1fr); }
@@ -2126,8 +2149,9 @@ html .rp-drawer .rp-rw-foot-primary:hover:not(:disabled) { background: linear-gr
 @media (max-width: 700px) {
     html .rp-main { width: calc(100% - 24px); }
     .rp-page-header { padding: 14px; }
+    .rp-funnel-tile { flex: 1 1 calc(50% - 6px); min-width: 0; }
     .rp-card-head { padding: 12px 14px; }
-    .rp-rail, .rp-jobs { padding-left: 14px; padding-right: 14px; }
+    .rp-funnel, .rp-rail, .rp-jobs { padding-left: 14px; padding-right: 14px; }
     .rp-tabs { padding-left: 14px; padding-right: 14px; }
     .rp-railnotice, .rp-tabbanner { margin-left: 14px; margin-right: 14px; }
     .rp-board-actions { width: 100%; }
@@ -3746,6 +3770,37 @@ html .rp-main .rp-card {
 html .rp-main .rp-card-head {
   padding: 14px 20px; border-bottom: 1px solid #f1f5f9;
 }
+html .rp-main .rp-funnel { gap: 10px; padding: 16px 20px 20px; }
+html .rp-main .rp-funnel-tile {
+  position: relative;
+  border-radius: 12px; padding: 14px 16px;
+  background: #f8fafc;
+  border: 1px solid #e6ebf2;
+  border-top: 2px solid #cbd5e1;
+  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+html .rp-main .rp-funnel-tile:hover {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  border-top-color: #2745cf;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px -10px rgba(15, 23, 42, 0.14);
+}
+html .rp-main .rp-funnel-tile:nth-of-type(1),
+html .rp-main .rp-funnel-tile:nth-of-type(2),
+html .rp-main .rp-funnel-tile:nth-of-type(3) {
+  border-top-color: #94a3b8;
+}
+html .rp-main .rp-funnel-tile:nth-of-type(4) {
+  border-top-color: #d97706;
+}
+html .rp-main .rp-funnel-tile:nth-of-type(5) {
+  border-top-color: #2745cf;
+}
+html .rp-main .rp-funnel-tile:nth-of-type(6) {
+  border-top-color: #059669;
+}
+
 /* 7步执行导航轨道润色 */
 html .rp-main .rp-ready-pill {
   display: inline-flex; align-items: center; gap: 5px;

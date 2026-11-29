@@ -363,7 +363,14 @@
       pending: byKey.get("delivering").pending,
       prepared: byKey.get("delivering").prepared,
     };
-    for (const value of byId("rpOverview").querySelectorAll("[data-progress]")) {
+    const overviewRoot = byId("rpOverview");
+    for (const heading of overviewRoot.querySelectorAll("[data-progress-icon]")) {
+      if (heading.querySelector(".rp-icon-tile")) continue;
+      const graphic = tile(heading.dataset.progressIcon, heading.dataset.tone, true);
+      graphic.setAttribute("aria-hidden", "true");
+      heading.append(graphic);
+    }
+    for (const value of overviewRoot.querySelectorAll("[data-progress]")) {
       const count = String(overview[value.dataset.progress]);
       if (value.textContent !== count) value.textContent = count;
     }
