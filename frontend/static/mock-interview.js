@@ -1,0 +1,734 @@
+(() => {
+  const byId = (id) => document.getElementById(id);
+  const app = byId("miApp");
+  const api = app.dataset.api;
+  const dimensions = JSON.parse(app.dataset.dimensions);
+  const serverAsr = app.dataset.serverAsr === "1";
+  const views = { setup: byId("miSetup"), room: byId("miRoom"), report: byId("miReport"), history: byId("miHistory") };
+  const titles = { setup: "AI 模拟面试", room: "模拟面试间", report: "面试复盘", history: "练习记录" };
+  const tabs = [...app.querySelectorAll("[data-view]")];
+  const field = byId("miAnswer");
+  const answerForm = byId("miAnswerForm");
+  const recordButton = byId("miRecord");
+  const camera = byId("miCamera");
+  const asr = byId("miAsr");
+  const preview = byId("miDevicePreview");
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let interview, busy, stream, recorder, recognition, draft, draftUrl, timer, speaking;
+  let seconds = 0;
+  let segments = [];
+  let activeSince = 0;
+  let continuous = false;
+  let deviceVersion = 0;
+  let meter, delivery;
+
+  function el(tag, content, className) {
+    const node = document.createElement(tag);
+    if (content !== undefined) node.textContent = content;
+    if (className) node.className = className;
+    return node;
+  }
+
+  function button(label, action, className = "mi-button mi-secondary") {
+    const node = el("button", label, className);
+    node.type = "button";
+    node.addEventListener("click", action);
+    return node;
+  }
+
+  function notice(message, error = false) {
+    const node = byId("miNotice");
+    node.textContent = message;
+    node.hidden = !message;
+    node.toggleAttribute("data-error", error);
+    if (error) node.scrollIntoView({ block: "nearest" });
+  }
+
+  function deviceStatus(message) {
+    const node = byId("miDeviceStatus");
+    node.textContent = message;
+    node.hidden = !message;
+  }
+
+  async function request(path = "", method = "GET", data) {
+    const headers = method === "GET" ? {} : await window.CareerAuth.headers();
+    let body = data;
+    if (data && !(data instanceof FormData)) {
+      headers["Content-Type"] = "application/json";
+      body = JSON.stringify(data);
+    }
+    const response = await fetch(api + path, { method, headers, body, cache: "no-store" });
+    if (response.status === 204) return null;
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.message || "请求失败，请重试。");
+    return result;
+  }
+
+  async function perform(message, action) {
+    if (busy) return;
+    busy = true;
+    app.setAttribute("aria-busy", "true");
+    const controls = [...app.querySelectorAll("button:not(:disabled)")];
+    controls.forEach((control) => { control.disabled = true; });
+    notice(message);
+    try {
+      await action();
+      notice("");
+    } catch (error) {
+      notice(error.message, true);
+    } finally {
+      controls.forEach((control) => { control.disabled = false; });
+      busy = false;
+      app.removeAttribute("aria-busy");
+      updateDevices();
+    }
+  }
+
+  function show(name) {
+    for (const [key, view] of Object.entries(views)) view.hidden = key !== name;
+    const title = byId("miTitle");
+    title.textContent = titles[name];
+    for (const tab of tabs) {
+      if (tab.dataset.view === name) tab.setAttribute("aria-current", "page");
+      else tab.removeAttribute("aria-current");
+    }
+    const url = new URL(window.location.href);
+    if (name === "room" || name === "report") url.searchParams.set("session", interview.id);
+    else url.searchParams.delete("session");
+    window.history.replaceState(null, "", url);
+    title.focus({ preventScroll: true });
+  }
+
+  function endSpeech() {
+    speaking?.();
+    window.speechSynthesis?.cancel();
+  }
+
+  function speak(text) {
+    endSpeech();
+    return new Promise((resolve) => {
+      if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+        resolve();
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(text);
+      const avatar = byId("miAvatar");
+      const status = byId("miInterviewerStatus");
+      utterance.lang = "zh-CN";
+      utterance.rate = 0.94;
+      const timeout = window.setTimeout(() => {
+        done();
+        window.speechSynthesis.cancel();
+      }, Math.min(65000, 6000 + text.length * 250));
+      function done() {
+        if (speaking !== done) return;
+        clearTimeout(timeout);
+        avatar.removeAttribute("data-speaking");
+        if (!recorder) status.textContent = "待作答";
+        speaking = null;
+        resolve();
+      }
+      speaking = done;
+      utterance.onstart = () => {
+        if (speaking !== done) return;
+        avatar.setAttribute("data-speaking", "");
+        status.textContent = "正在提问";
+      };
+      utterance.onend = done;
+      utterance.onerror = done;
+      window.speechSynthesis.speak(utterance);
+    });
+  }
+
+  function clearDraft() {
+    field.value = "";
+    draft = null;
+    seconds = 0;
+    segments = [];
+    delivery = null;
+    if (draftUrl) URL.revokeObjectURL(draftUrl);
+    draftUrl = null;
+    byId("miDraftPlayback").replaceChildren();
+    byId("miDraftPlayback").hidden = true;
+    byId("miDiscard").hidden = true;
+    byId("miTimer").hidden = true;
+  }
+
+  function releaseStream() {
+    deviceVersion += 1;
+    stream?.getTracks().forEach((track) => track.stop());
+    stream = null;
+    preview.srcObject = null;
+    preview.hidden = true;
+  }
+
+  function exitRoom() {
+    continuous = false;
+    endSpeech();
+    stopRecording(true);
+    clearDraft();
+    releaseStream();
+    deviceStatus("");
+  }
+
+  async function checkDevices() {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      throw new Error("浏览器无法录制，请使用本机地址或 HTTPS，也可以继续文字作答。");
+    }
+    if (stream?.active && Boolean(stream.getVideoTracks().length) === camera.checked) return;
+    releaseStream();
+    const version = deviceVersion;
+    const devices = await navigator.mediaDevices.getUserMedia({
+      audio: true,
+      video: camera.checked ? { width: { ideal: 640 }, height: { ideal: 360 } } : false,
+    }).catch(() => { throw new Error("无法使用录制设备。请检查权限、连接和摄像头开关。"); });
+    if (views.room.hidden || version !== deviceVersion) {
+      devices.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    stream = devices;
+    if (stream.getVideoTracks().length) {
+      preview.srcObject = stream;
+      preview.hidden = false;
+    }
+    deviceStatus(camera.checked ? "麦克风和摄像头已就绪" : "麦克风已就绪");
+  }
+
+  function elapsed() {
+    return seconds + (activeSince ? (performance.now() - activeSince) / 1000 : 0);
+  }
+
+  function startMeter() {
+    if (!window.AudioContext) return;
+    let context;
+    try {
+      context = new AudioContext();
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 1024;
+      context.createMediaStreamSource(stream).connect(analyser);
+      const values = new Float32Array(analyser.fftSize);
+      meter = { context, analyser, values, voice: false, quietAt: null, pauses: 0, seconds: 0 };
+      context.resume().catch(() => {});
+    } catch {
+      context?.close().catch(() => {});
+    }
+  }
+
+  function sampleMeter() {
+    if (!meter || meter.context.state !== "running" || recorder.state !== "recording") return;
+    meter.analyser.getFloatTimeDomainData(meter.values);
+    const power = meter.values.reduce((sum, value) => sum + value * value, 0) / meter.values.length;
+    if (power < 0.00025) {
+      if (meter.voice && meter.quietAt === null) meter.quietAt = elapsed();
+      return;
+    }
+    if (meter.quietAt !== null) {
+      const length = elapsed() - meter.quietAt;
+      if (length >= 1) {
+        meter.pauses += 1;
+        meter.seconds += length;
+      }
+    }
+    meter.voice = true;
+    meter.quietAt = null;
+  }
+
+  function endMeter() {
+    if (!meter) return;
+    if (meter.voice) delivery = { pauses: meter.pauses, seconds: Math.round(meter.seconds * 10) / 10 };
+    meter.context.close().catch(() => {});
+    meter = null;
+  }
+
+  function beginRecognition() {
+    if (!asr.checked || !Recognition) return;
+    const current = new Recognition();
+    current.lang = "zh-CN";
+    current.continuous = true;
+    let speechAt = null;
+    current.onspeechstart = () => { speechAt = elapsed(); };
+    current.onresult = (event) => {
+      if (recognition !== current) return;
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        if (!event.results[i].isFinal) continue;
+        const text = event.results[i][0].transcript.trim();
+        field.value = [field.value.trimEnd(), text].filter(Boolean).join("\n").slice(0, field.maxLength);
+        if (text && speechAt !== null) segments.push({ text, at: speechAt });
+        speechAt = null;
+      }
+    };
+    current.onerror = () => {
+      if (recognition === current) deviceStatus("转写暂不可用，录制仍在进行。可在答题框补充文本。");
+    };
+    recognition = current;
+    try {
+      current.start();
+    } catch {
+      recognition = null;
+      deviceStatus("转写暂不可用，请在答题框补充文本。");
+    }
+  }
+
+  function endRecognition() {
+    recognition?.abort();
+    recognition = null;
+  }
+
+  function updateDevices() {
+    const recording = Boolean(recorder);
+    const stopped = recorder?.state === "inactive";
+    byId("miPause").hidden = !recording || stopped;
+    byId("miPause").textContent = recorder?.state === "paused" ? "继续录制" : "暂停";
+    recordButton.textContent = recording ? "停止录制" : interview?.setup.mode === "连续面试" && !continuous ? "开始连续录制" : "开始录制";
+    recordButton.disabled = Boolean(busy || stopped || draft);
+    byId("miCheck").disabled = Boolean(busy || recording);
+    camera.disabled = Boolean(recording || busy);
+    asr.disabled = Boolean(recording || busy || (!Recognition && !serverAsr));
+    byId("miSpeak").disabled = Boolean(busy || recording || !window.speechSynthesis);
+    byId("miSubmit").disabled = Boolean(busy || recording);
+    byId("miFinish").disabled = Boolean(busy || recording || !interview?.answered);
+    byId("miInterviewerStatus").textContent = recording ? "正在聆听" : "待作答";
+  }
+
+  function player(mime, src) {
+    const media = el(mime.startsWith("video/") ? "video" : "audio", undefined, "mi-player");
+    media.controls = true;
+    media.preload = "metadata";
+    media.playsInline = true;
+    media.src = src;
+    return media;
+  }
+
+  function tick() {
+    const total = Math.floor(elapsed());
+    const label = byId("miTimer");
+    label.textContent = `${recorder.state === "paused" ? "已暂停" : "录制中"} · ${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+    label.hidden = false;
+    sampleMeter();
+    if (total >= 180) {
+      const advance = continuous;
+      stopRecording().then(() => {
+        if (advance && continuous && (draft || field.value.trim())) answerForm.requestSubmit();
+      });
+    }
+  }
+
+  async function startRecording() {
+    await checkDevices();
+    if (views.room.hidden || !stream?.active || recorder || draft) return;
+    endSpeech();
+    const current = new MediaRecorder(stream, { audioBitsPerSecond: 64000, videoBitsPerSecond: 450000 });
+    const parts = [];
+    seconds = 0;
+    delivery = null;
+    activeSince = performance.now();
+    recorder = current;
+    current.ondataavailable = (event) => { if (event.data.size) parts.push(event.data); };
+    current.onstop = () => {
+      if (recorder !== current) return;
+      recorder = null;
+      const blob = new Blob(parts, { type: current.mimeType || parts[0]?.type });
+      if (blob.size) {
+        draft = blob;
+        draftUrl = URL.createObjectURL(blob);
+        byId("miDraftPlayback").replaceChildren(player(blob.type, draftUrl));
+        byId("miDraftPlayback").hidden = false;
+        byId("miDiscard").hidden = false;
+      }
+      byId("miTimer").hidden = true;
+      updateDevices();
+    };
+    current.onerror = () => {
+      if (recorder !== current) return;
+      stopRecording(true);
+      deviceStatus("录制中断，请重试或继续使用文字作答。");
+    };
+    try {
+      current.start(1000);
+    } catch (error) {
+      recorder = null;
+      activeSince = 0;
+      throw error;
+    }
+    beginRecognition();
+    startMeter();
+    timer = window.setInterval(tick, 250);
+    tick();
+    updateDevices();
+  }
+
+  function stopRecording(discard = false) {
+    const current = recorder;
+    if (!current) return Promise.resolve();
+    seconds = elapsed();
+    activeSince = 0;
+    clearInterval(timer);
+    endMeter();
+    if (discard) {
+      recorder = null;
+      endRecognition();
+      if (current.state !== "inactive") current.stop();
+      updateDevices();
+      return Promise.resolve();
+    }
+    try { recognition?.stop(); } catch { endRecognition(); }
+    const stopped = new Promise((resolve) => {
+      current.addEventListener("stop", resolve, { once: true });
+      const finishingRecognition = recognition;
+      if (finishingRecognition) window.setTimeout(() => {
+        if (recognition === finishingRecognition) endRecognition();
+      }, 900);
+    });
+    if (current.state !== "inactive") current.stop();
+    updateDevices();
+    return stopped;
+  }
+
+  async function beginContinuous() {
+    if (busy || continuous || recorder) return;
+    recordButton.disabled = true;
+    const id = interview.current;
+    try {
+      await checkDevices();
+      if (views.room.hidden || interview.current !== id) return;
+      continuous = true;
+      await speak(byId("miQuestionText").textContent);
+      if (continuous && interview.current === id && !views.room.hidden) await startRecording();
+    } catch (error) {
+      continuous = false;
+      deviceStatus(error.message || "录制暂不可用，请使用文字作答。");
+    } finally {
+      updateDevices();
+    }
+  }
+
+  function renderRoom(focusQuestion = false) {
+    const q = interview.questions.find((item) => item.id === interview.current);
+    if (!q) return;
+    byId("miQuestionLabel").textContent = q.parent ? "面试官追问" : `第 ${interview.questions.filter((item) => !item.parent).indexOf(q) + 1} 题 · ${q.category}`;
+    byId("miQuestionText").textContent = q.text;
+    byId("miGuide").hidden = !interview.retry_of?.guide;
+    byId("miGuideText").textContent = interview.retry_of?.guide || "";
+    byId("miProgress").max = interview.total;
+    byId("miProgress").value = interview.answered;
+    const list = byId("miQuestionList");
+    list.replaceChildren(...interview.questions.map((item) => {
+      const status = interview.answers[item.id] ? "✓ " : "";
+      const node = el("li", `${status}${item.parent ? "追问 · " : ""}${item.text}`);
+      if (item.parent) node.dataset.followup = "";
+      if (item.id === q.id) node.setAttribute("aria-current", "step");
+      return node;
+    }));
+    show("room");
+    updateDevices();
+    if (focusQuestion) byId("miQuestionText").focus();
+  }
+
+  function reportAction(sid, qid, suffix, pending, method, data) {
+    return perform(pending, async () => {
+      interview = await request(`/${sid}/answers/${qid}${suffix}`, method, data);
+      if (suffix === "/retry") {
+        acceptInterview(interview);
+      } else {
+        renderReport();
+        byId(`miReview-${qid}`)?.focus({ preventScroll: true });
+      }
+    });
+  }
+
+  function appendRewrite(panel, question, answer) {
+    const sid = interview.id;
+    if (answer.rewrite) {
+      const box = el("details");
+      box.append(el("summary", "改写后的回答"), el("p", answer.rewrite, "mi-pre"));
+      panel.append(box);
+    }
+    const actions = el("div", undefined, "mi-actions");
+    if (answer.text) {
+      actions.append(button(answer.rewrite ? "重新改写" : "AI 改写", () =>
+        reportAction(sid, question.id, "/rewrite", "正在改写回答…", "POST")));
+    }
+    actions.append(button("重练本题", () => reportAction(sid, question.id, "/retry", "正在创建重练…", "POST")));
+    panel.append(actions);
+  }
+
+  function appendEvaluation(panel, result, media) {
+    if (!result) {
+      panel.append(el("p", "尚无评分，补全或校正作答文本后可重新评分。", "mi-muted"));
+      return;
+    }
+    const grid = el("dl", undefined, "mi-score-grid");
+    for (const [key, label] of Object.entries(dimensions)) {
+      const item = el("div");
+      item.append(el("dt", label), el("dd", result.scores[key]));
+      grid.append(item);
+    }
+    panel.append(grid, el("p", result.summary));
+    if (result.evidence.length) {
+      const evidence = el("ul");
+      for (const entry of result.evidence) {
+        const item = el("li");
+        if (media && entry.at !== null) {
+          item.append(button(`跳到 ${entry.at} 秒`, () => {
+            media.currentTime = entry.at;
+            media.play().catch(() => {});
+          }, "mi-link"), " ");
+        }
+        item.append(`“${entry.quote}”${entry.note ? " · " + entry.note : ""}`);
+        evidence.append(item);
+      }
+      panel.append(el("h4", "回答证据"), evidence);
+    }
+    if (result.suggestions.length) {
+      const list = el("ul");
+      list.append(...result.suggestions.map((text) => el("li", text)));
+      panel.append(el("h4", "改进建议"), list);
+    }
+    if (result.sample) {
+      const sample = el("details");
+      sample.append(el("summary", "示范回答"), el("p", result.sample, "mi-pre"));
+      if (window.speechSynthesis) sample.append(button("朗读示范", () => speak(result.sample), "mi-link"));
+      panel.append(sample);
+    }
+  }
+
+  function reviewCard(question, answer, number) {
+    const card = el("article", undefined, "mi-card mi-review");
+    card.id = `miReview-${question.id}`;
+    card.tabIndex = -1;
+    card.toggleAttribute("data-followup", Boolean(question.parent));
+    const top = el("div", undefined, "mi-review-top");
+    top.append(el("h3", `${question.parent ? "追问" : `第 ${number} 题`} · ${question.text}`));
+    top.append(el("strong", answer.evaluation ? `${answer.evaluation.score} 分` : "待评分", "mi-score"));
+    card.append(top);
+    const grid = el("div", undefined, "mi-review-grid");
+    const recording = el("div");
+    const sid = interview.id;
+    const media = answer.media ? player(answer.media_type, answer.media) : null;
+    if (media) {
+      recording.append(media, button("删除录制", () => {
+        if (window.confirm("删除这道题的录制？作答文本和评分会保留。")) {
+          reportAction(sid, question.id, "/media", "正在删除录制…", "DELETE");
+        }
+      }, "mi-link mi-danger"));
+    }
+    if (answer.seconds) {
+      const metrics = [`录制 ${answer.seconds} 秒`];
+      const length = (answer.text.match(/[\p{L}\p{N}]/gu) || []).length;
+      if (answer.seconds >= 10 && length) metrics.push(`按转写估算 ${Math.round(length * 60 / answer.seconds)} 字/分钟`);
+      if (answer.delivery?.pauses) metrics.push(`音量估算静音 ${answer.delivery.pauses} 次，共 ${answer.delivery.seconds} 秒`);
+      const fillers = (answer.text.match(/嗯+|呃+|额+(?=[，、。！？\s]|$)/g) || []).length;
+      if (fillers) metrics.push(`转写含 ${fillers} 处语气词`);
+      recording.append(el("p", metrics.join(" · "), "mi-muted"));
+    }
+    recording.append(el("h4", "作答文本"), el("p", answer.text || "尚无转写", "mi-pre"));
+    const revise = el("details");
+    const input = el("textarea");
+    input.rows = 4;
+    input.maxLength = 5000;
+    input.value = answer.text;
+    input.setAttribute("aria-label", "校正作答文本");
+    const controls = el("div", undefined, "mi-actions");
+    if (media && serverAsr) controls.append(button("从录制转写", () =>
+      perform("正在转写录制…", async () => {
+        const result = await request(`/${sid}/answers/${question.id}/transcribe`, "POST");
+        input.value = result.text;
+        input.focus();
+      })));
+    controls.append(button("保存并重新评分", () =>
+      reportAction(sid, question.id, "", "正在重新评分…", "PATCH", { text: input.value })));
+    revise.append(el("summary", "校正作答文本"), input, controls);
+    recording.append(revise);
+    if (answer.revisions.length) {
+      const previous = el("details");
+      previous.append(el("summary", "校正历史"));
+      for (const revision of answer.revisions) {
+        previous.append(el("p", revision.evaluation ? `${revision.evaluation.score} 分` : "待评分", "mi-muted"));
+        previous.append(el("p", revision.text || "无转写", "mi-pre"));
+      }
+      recording.append(previous);
+    }
+    const feedback = el("div");
+    feedback.append(el("h4", "题目反馈"));
+    appendEvaluation(feedback, answer.evaluation, media);
+    appendRewrite(feedback, question, answer);
+    grid.append(recording, feedback);
+    card.append(grid);
+    return card;
+  }
+
+  function renderReport() {
+    const head = el("section", undefined, "mi-card mi-report-head");
+    const role = el("div");
+    role.append(el("h2", [interview.company, interview.role].filter(Boolean).join(" · ")));
+    const graded = Object.values(interview.answers).filter((answer) => answer.evaluation).length;
+    role.append(el("p", `${interview.setup.type} · 已答 ${interview.answered} / ${interview.total} · 已评分 ${graded} 题`, "mi-muted"));
+    head.append(role, el("strong", interview.score === null ? "待评分" : `${interview.score} 分`, "mi-score"));
+    const cards = el("div", undefined, "mi-report-answers");
+    if (interview.retry_of) {
+      const previous = interview.retry_of;
+      const comparison = el("section", undefined, "mi-card mi-review");
+      comparison.append(el("h3", "重练对比"));
+      const before = previous.score === null ? "待评分" : `${previous.score} 分`;
+      comparison.append(el("p", `上次 ${before} → 本次 ${interview.score === null ? "待评分" : interview.score + " 分"}`));
+      const details = el("details");
+      details.append(el("summary", "查看上次作答"), el("p", previous.text || "无转写", "mi-pre"));
+      comparison.append(details);
+      cards.append(comparison);
+    }
+    let number = 0;
+    for (const question of interview.questions) {
+      if (!question.parent) number += 1;
+      const answer = interview.answers[question.id];
+      if (answer) cards.append(reviewCard(question, answer, number));
+    }
+    views.report.replaceChildren(head, cards);
+  }
+
+  function acceptInterview(state, focusQuestion = false) {
+    interview = state;
+    if (state.completed) {
+      exitRoom();
+      renderReport();
+      show("report");
+    } else {
+      clearDraft();
+      renderRoom(focusQuestion);
+    }
+  }
+
+  async function loadHistory() {
+    const history = await request();
+    const sessions = byId("miHistoryList");
+    const mistakes = byId("miMistakes");
+    sessions.replaceChildren();
+    mistakes.replaceChildren();
+    if (!history.sessions.length) sessions.append(el("li", "还没有面试记录。", "mi-muted"));
+    if (!history.mistakes.length) mistakes.append(el("li", "暂无低于 75 分的题目。", "mi-muted"));
+    for (const item of history.sessions) {
+      const row = el("li");
+      const info = el("div");
+      info.append(el("strong", item.role));
+      const date = new Date(item.created * 1000).toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" });
+      info.append(el("p", `${date} · ${item.completed ? "已完成" : "进行中"} · ${item.answered}/${item.total}${item.score === null ? "" : " · " + item.score + " 分"}`, "mi-muted"));
+      const actions = el("div", undefined, "mi-actions");
+      actions.append(button(item.completed ? "看复盘" : "继续", () => openSession(item.id)));
+      actions.append(button("删除", () => {
+        if (window.confirm("删除这场面试及其录制？")) {
+          perform("正在删除面试…", async () => {
+            await request(`/${item.id}`, "DELETE");
+            await loadHistory();
+          });
+        }
+      }, "mi-link mi-danger"));
+      row.append(info, actions);
+      sessions.append(row);
+    }
+    for (const item of history.mistakes) {
+      const row = el("li");
+      const info = el("div");
+      info.append(el("strong", item.text), el("p", `${item.role} · 最高 ${item.score} 分`, "mi-muted"));
+      row.append(info, button("重练", () => reportAction(item.session, item.question, "/retry", "正在创建重练…", "POST")));
+      mistakes.append(row);
+    }
+  }
+
+  function openSession(id) {
+    return perform("正在打开练习…", async () => acceptInterview(await request(`/${encodeURIComponent(id)}`)));
+  }
+
+  function navTo(name) {
+    if (busy) return;
+    if (!views.room.hidden && (recorder || draft || field.value.trim()) && !window.confirm("离开会丢弃未提交的回答，继续吗？")) return;
+    exitRoom();
+    notice("");
+    show(name);
+    if (name === "history") perform("正在读取练习记录…", loadHistory);
+  }
+
+  byId("miSetupForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const data = Object.fromEntries(form.entries());
+    data.count = Number(data.count);
+    data.followups = form.has("followups");
+    data.use_resume = form.has("use_resume");
+    data.questions = data.questions.split(/\r?\n/).map((text) => text.trim()).filter(Boolean);
+    perform(data.questions.length ? "正在创建面试…" : "AI 正在生成面试问题…", async () => {
+      acceptInterview(await request("", "POST", data));
+    });
+  });
+
+  answerForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!interview?.current || recorder || busy) return;
+    const text = field.value.trim();
+    if (!text && !draft) {
+      notice("请输入回答或录制一段作答。", true);
+      field.focus();
+      return;
+    }
+    const data = { text, seconds, segments, delivery, transcribe: asr.checked };
+    let body = data;
+    if (draft) {
+      body = new FormData();
+      body.append("answer", JSON.stringify(data));
+      body.append("recording", draft, draft.type.includes("mp4") ? "answer.mp4" : "answer.webm");
+    }
+    const next = continuous;
+    perform("正在保存回答并评估是否追问…", async () => {
+      const state = await request(`/${interview.id}/answers/${interview.current}`, "POST", body);
+      endRecognition();
+      if (!next) releaseStream();
+      acceptInterview(state, true);
+    }).then(async () => {
+      if (!next || !continuous || draft || field.value.trim() || views.room.hidden) return;
+      const id = interview.current;
+      await speak(byId("miQuestionText").textContent);
+      if (continuous && id === interview.current && !views.room.hidden) {
+        startRecording().catch((error) => deviceStatus(error.message));
+      }
+    });
+  });
+
+  byId("miCheck").addEventListener("click", () => perform("正在检测录制设备…", checkDevices));
+  camera.addEventListener("change", () => { releaseStream(); deviceStatus(""); });
+  recordButton.addEventListener("click", () => {
+    if (recorder) stopRecording();
+    else if (interview.setup.mode === "连续面试" && !continuous) beginContinuous();
+    else perform("正在开启录制…", startRecording);
+  });
+  byId("miPause").addEventListener("click", () => {
+    if (recorder?.state === "recording") {
+      seconds = elapsed();
+      activeSince = 0;
+      if (meter) meter.quietAt = null;
+      recorder.pause();
+      endRecognition();
+    } else if (recorder?.state === "paused") {
+      recorder.resume();
+      activeSince = performance.now();
+      beginRecognition();
+    }
+    tick();
+    updateDevices();
+  });
+  byId("miDiscard").addEventListener("click", () => {
+    endRecognition();
+    clearDraft();
+    updateDevices();
+  });
+  byId("miSpeak").addEventListener("click", () => speak(byId("miQuestionText").textContent));
+  byId("miFinish").addEventListener("click", () => {
+    if ((draft || field.value.trim()) && !window.confirm("结束将丢弃当前未提交的回答，继续吗？")) return;
+    perform("正在生成复盘…", async () => acceptInterview(await request(`/${interview.id}/finish`, "POST")));
+  });
+  for (const tab of tabs) tab.addEventListener("click", () => navTo(tab.dataset.view));
+  window.addEventListener("pagehide", exitRoom);
+  if (!Recognition && !serverAsr) {
+    asr.disabled = true;
+    asr.parentElement.title = "此浏览器不支持语音转写，可手动填写转写。";
+  }
+  const session = new URLSearchParams(window.location.search).get("session");
+  if (session) openSession(session);
+})();

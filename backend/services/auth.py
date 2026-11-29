@@ -81,7 +81,8 @@ def init_app(app):
         if request.headers.get("Sec-Fetch-Site") == "cross-site":
             return jsonify(message="请求来源不受支持。"), 403
         path = request.path
-        if not path.startswith(("/api/career-profile", "/api/job-market", "/api/system-settings/", "/api/resume-editor/")):
+        if not path.startswith(("/api/career-profile", "/api/job-market", "/api/system-settings/",
+                                "/api/resume-editor/", "/api/mock-interviews")):
             return None
         limit = {
             "/api/resume-editor/import": 13 * 1024 * 1024,
@@ -89,6 +90,10 @@ def init_app(app):
             "/api/job-market/collection/import-html": 5_010_000,
             "/api/job-market/collection/pipeline/purge": 2_000_000,
         }.get(path, 256 * 1024 if path.startswith("/api/resume-editor/") else 65536)
+        if path.startswith("/api/mock-interviews"):
+            if request.method == "POST" and "/answers/" in path and request.mimetype == "multipart/form-data":
+                limit = 16 * 1024 * 1024 + 64 * 1024
+            request.max_content_length = limit
         if request.content_length and request.content_length > limit:
             return jsonify(message="提交的内容过大。"), 413
         expected, supplied = session.get("csrf_token"), request.headers.get("X-CSRF-Token", "")
@@ -100,7 +105,8 @@ def init_app(app):
     def protect_workspace_responses(response):
         private_prefixes = ("/api/workspace", "/api/bootstrap", "/api/user-state/", "/api/resume/", "/api/career-report/",
                             "/api/career-profile", "/api/job-market", "/api/profile-portrait", "/api/system-settings/",
-                            "/api/resume-editor/", "/user-center/resumes", "/recruitment", "/app_data/")
+                            "/api/resume-editor/", "/api/mock-interviews", "/mock-interview",
+                            "/user-center/resumes", "/recruitment", "/app_data/")
         if request.path.startswith(private_prefixes):
             response.headers["Cache-Control"] = "no-store"
             response.headers["X-Content-Type-Options"] = "nosniff"

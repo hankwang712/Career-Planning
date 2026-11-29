@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AI 面试 · 智航生涯</title>
+    <link rel="icon" href="{{ url_for('static', filename='brand/icon.png') }}">
+    {% include "partials/head_fonts.html" %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='design-refresh.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='mock-interview.css') }}">
+    <script src="{{ url_for('static', filename='auth-security.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='mock-interview.js') }}" defer></script>
+</head>
+<body class="mi-body">
+<header class="mi-topbar">
+    <nav class="mi-wrap" aria-label="面试工作台导航">
+        <a class="mi-brand" href="{{ url_for('site.index', _anchor='dashboard') }}">
+            <img src="{{ url_for('static', filename='brand/icon.png') }}" width="32" height="32" alt="">
+            智航生涯
+        </a>
+        <span class="mi-breadcrumb">/ <strong>AI 面试</strong></span>
+        <a class="mi-back" href="{{ url_for('site.index', _anchor='dashboard') }}">返回工作台</a>
+    </nav>
+</header>
+
+<main class="mi-wrap mi-main" id="miApp" data-api="{{ url_for('mock_interview.history') }}"
+      data-dimensions="{{ dimensions|tojson|forceescape }}" data-server-asr="{{ '1' if server_asr else '0' }}">
+    <div class="mi-main-head">
+        <h1 id="miTitle" tabindex="-1">AI 模拟面试</h1>
+        <nav class="mi-tabs" aria-label="面试功能">
+            <button type="button" data-view="setup" aria-current="page">新建面试</button>
+            <button type="button" data-view="history">练习记录</button>
+        </nav>
+    </div>
+    <p id="miNotice" class="mi-notice" role="status" hidden></p>
+
+    <section id="miSetup" class="mi-grid" aria-labelledby="miTitle">
+        <form id="miSetupForm" class="mi-card mi-form">
+            <h2>配置面试</h2>
+            <div class="mi-fields">
+                <label>目标岗位 <span aria-hidden="true">*</span>
+                    <input name="role" maxlength="120" placeholder="例如：数据分析师" required>
+                </label>
+                <label>目标公司
+                    <input name="company" maxlength="120" placeholder="选填">
+                </label>
+                <label>面试类型
+                    <select name="type"><option>综合面</option><option>技术面</option><option>行为面</option></select>
+                </label>
+                <label>难度
+                    <select name="difficulty"><option>标准</option><option>入门</option><option>进阶</option></select>
+                </label>
+                <label>面试官风格
+                    <select name="style"><option>专业平衡</option><option>温和引导</option><option>严格追问</option></select>
+                </label>
+                <label>题量
+                    <select name="count"><option value="3">3 题</option><option value="5" selected>5 题</option><option value="8">8 题</option></select>
+                </label>
+                <label class="mi-full">岗位描述（JD）
+                    <textarea name="jd" maxlength="6000" rows="3" placeholder="粘贴职责和任职要求，面试官会据此提问"></textarea>
+                </label>
+                <label class="mi-full">简历摘要
+                    <textarea name="resume" maxlength="6000" rows="3" placeholder="选填，补充希望面试官深挖的经历"></textarea>
+                </label>
+            </div>
+            <details class="mi-options">
+                <summary>更多选项</summary>
+                <div class="mi-fields">
+                    <label>练习模式
+                        <select name="mode"><option>逐题练习</option><option>连续面试</option></select>
+                    </label>
+                    <div class="mi-checks">
+                        <label><input type="checkbox" name="followups" checked> 允许 AI 追问</label>
+                        <label><input type="checkbox" name="use_resume"> 引用工作区简历</label>
+                    </div>
+                    <label class="mi-full">自定义题目
+                        <textarea name="questions" maxlength="4200" rows="3" placeholder="每行一题，最多 8 题。填写后使用自定义题目。"></textarea>
+                    </label>
+                </div>
+            </details>
+            <div class="mi-actions"><button class="mi-button mi-primary" type="submit">生成面试</button></div>
+        </form>
+        <aside class="mi-card mi-intro">
+            <div class="mi-stage mi-cover" aria-hidden="true"><span class="mi-avatar-mark">AI</span></div>
+            <div class="mi-intro-copy">
+                <h2>AI 面试官</h2>
+                <p>可以录制音视频，也可以直接用文字作答。</p>
+                <ul class="mi-flow">
+                    <li>按目标岗位出题</li>
+                    <li>逐题作答与动态追问</li>
+                    <li>看回放、复盘和重练</li>
+                </ul>
+            </div>
+        </aside>
+    </section>
+
+    <section id="miRoom" class="mi-grid mi-room" aria-label="面试间" hidden>
+        <div class="mi-room-main">
+            <div class="mi-card mi-room-stage">
+                <div class="mi-stage mi-cover" id="miAvatar" aria-hidden="true"><span class="mi-avatar-mark">AI</span></div>
+                <div class="mi-stage-caption">
+                    <strong>AI 面试官</strong>
+                    <span id="miInterviewerStatus" aria-live="polite">待作答</span>
+                </div>
+            </div>
+            <form class="mi-card mi-answer" id="miAnswerForm">
+                <div class="mi-question-head">
+                    <span class="mi-tag" id="miQuestionLabel"></span>
+                    <button type="button" class="mi-link" id="miSpeak">朗读题目</button>
+                </div>
+                <h2 id="miQuestionText" tabindex="-1"></h2>
+                <details id="miGuide" hidden>
+                    <summary>查看上次的改写</summary>
+                    <p id="miGuideText" class="mi-pre"></p>
+                </details>
+                <label for="miAnswer">作答文本 / 转写</label>
+                <textarea id="miAnswer" rows="5" maxlength="5000" placeholder="输入回答，或录制后在此核对转写"></textarea>
+                <div id="miDraftPlayback" hidden></div>
+                <div class="mi-actions mi-answer-actions">
+                    <button type="button" class="mi-button mi-secondary" id="miDiscard" hidden>重新录制</button>
+                    <button type="submit" class="mi-button mi-primary" id="miSubmit">提交回答</button>
+                </div>
+            </form>
+        </div>
+
+        <div class="mi-room-side">
+            <section class="mi-card mi-devices">
+                <h2>录制设备</h2>
+                <label class="mi-input-row"><input type="checkbox" id="miCamera"> 同时录制摄像头</label>
+                <label class="mi-input-row"><input type="checkbox" id="miAsr"> 自动语音转写</label>
+                <p class="mi-muted">{% if server_asr %}开启转写会使用浏览器识别服务，必要时将录制发送至已配置的转写服务。{% else %}开启转写时，语音可能由浏览器的识别服务处理。{% endif %}录制在工作区保留 7 天。</p>
+                <video id="miDevicePreview" aria-label="摄像头预览" autoplay muted playsinline hidden></video>
+                <div class="mi-actions mi-device-actions">
+                    <button class="mi-button mi-secondary" type="button" id="miCheck">检测设备</button>
+                    <button class="mi-button mi-secondary" type="button" id="miRecord">开始录制</button>
+                    <button class="mi-button mi-secondary" type="button" id="miPause" hidden>暂停</button>
+                </div>
+                <p id="miDeviceStatus" class="mi-muted" role="status" hidden></p>
+                <p class="mi-timer" id="miTimer" hidden></p>
+            </section>
+            <section class="mi-card mi-progress">
+                <h2>面试进度</h2>
+                <progress id="miProgress" value="0" max="1" aria-label="已答题量"></progress>
+                <ol id="miQuestionList"></ol>
+                <button class="mi-button mi-secondary" type="button" id="miFinish">结束并复盘</button>
+            </section>
+        </div>
+    </section>
+
+    <section id="miReport" aria-label="面试复盘" hidden></section>
+    <section id="miHistory" class="mi-grid" aria-label="练习记录" hidden>
+        <div class="mi-card mi-list-card">
+            <h2>面试记录</h2>
+            <ul id="miHistoryList" class="mi-list"></ul>
+        </div>
+        <div class="mi-card mi-list-card">
+            <h2>待重练题目</h2>
+            <ul id="miMistakes" class="mi-list"></ul>
+        </div>
+    </section>
+</main>
+</body>
+</html>

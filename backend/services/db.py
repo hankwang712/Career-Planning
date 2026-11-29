@@ -113,7 +113,25 @@ def init_db():
             revision INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS resume_drafts_owner ON resume_drafts(owner, updated_at DESC);
+        CREATE TABLE IF NOT EXISTS mock_interviews (
+            id TEXT PRIMARY KEY,
+            owner TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+            created INTEGER NOT NULL,
+            version INTEGER NOT NULL DEFAULT 0,
+            payload TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS mock_interviews_owner ON mock_interviews(owner, created DESC);
+        CREATE TABLE IF NOT EXISTS mock_interview_media (
+            session_id TEXT NOT NULL REFERENCES mock_interviews(id) ON DELETE CASCADE,
+            question_id TEXT NOT NULL,
+            mime TEXT NOT NULL,
+            expires INTEGER NOT NULL,
+            content BLOB NOT NULL,
+            PRIMARY KEY (session_id, question_id)
+        );
+        CREATE INDEX IF NOT EXISTS mock_interview_media_expiry ON mock_interview_media(expires);
     """)
+    conn.execute("DELETE FROM mock_interview_media WHERE expires <= ?", (time.time(),))
     from .career import init_schema
     from .recruitment import init_schema as init_recruitment_schema
     from .resume.rewrite import init_schema as init_resume_rewrite_schema
