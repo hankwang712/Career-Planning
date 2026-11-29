@@ -473,17 +473,6 @@
     });
   };
 
-  const CAPABILITY_LABELS = {
-    supported: "已有依据",
-    partial: "部分支持",
-    evidence_missing: "缺少证据",
-    confirmed_gap: "确认差距",
-    unknown: "待核对",
-    needs_review: "待复核",
-    exploratory: "可探索",
-    hypothesis: "探索假设",
-  };
-
   function navigateNextStep(step) {
     if (!step) {
       window.showSection?.("report");
@@ -517,40 +506,36 @@
       if (account !== owner() || version !== continueVersion) return;
       if (!summary || !summary.has_active_progress) return;
 
-      const head = element("div", "", "career-continue-head");
-      const titleText = summary.current_goal || (summary.discovery_deferred ? "已暂缓的职业探索" : "继续上次任务");
-      head.append(element("strong", titleText, "career-continue-goal"));
-      if (summary.weekly_hours != null) {
-        head.append(element("span", `本周 ${summary.weekly_hours} 小时`, "career-continue-pill"));
+      const art = element("div", "", "career-continue-art");
+      art.setAttribute("aria-hidden", "true");
+      const content = element("div", "", "career-continue-content");
+      const progress = summary.task_progress;
+      const next = summary.next_steps?.[0];
+      const titleText = summary.current_goal
+        || (summary.discovery_deferred ? "已暂缓的职业探索" : next?.title || "继续上次任务");
+      if (progress?.phase) {
+        const phase = progress.phase.replace(/^第\s*(\d+)\s*—\s*\1\s*周$/, "第 $1 周");
+        content.append(element("span", phase, "career-continue-pill"));
       }
-      container.append(head);
-
-      const metaList = element("div", "", "career-continue-meta");
-      if (summary.last_finding) {
-        const f = summary.last_finding;
-        const label = CAPABILITY_LABELS[f.needs_review ? "needs_review" : f.capability_status] || "";
-        const subject = [f.target, f.requirement].filter(Boolean).join(" · ");
-        const detail = [subject, label ? `（${label}）` : "", f.rationale].filter(Boolean).join(" ");
-        if (detail) metaList.append(element("p", detail, "career-continue-finding"));
+      content.append(element("h2", titleText, "career-continue-goal"));
+      const description = next?.title || summary.last_finding?.rationale;
+      if (description && description !== titleText) content.append(element("p", description, "career-continue-description"));
+      const stats = element("div", "", "career-continue-stats");
+      if (progress?.total) {
+        const percent = Math.round(progress.completed / progress.total * 100);
+        const meter = element("progress");
+        meter.max = 100;
+        meter.value = percent;
+        meter.setAttribute("aria-label", "任务完成进度");
+        const meterRow = element("div", "", "career-continue-meter");
+        meterRow.append(meter, element("span", `${percent}%`));
+        content.append(meterRow);
+        stats.append(element("span", `待完成 ${progress.total - progress.completed} 项任务`));
+        if (progress.remaining_hours > 0) stats.append(element("span", `预计剩余约 ${progress.remaining_hours} 小时`));
+      } else if (summary.weekly_hours != null) {
+        stats.append(element("span", `本周可用 ${summary.weekly_hours} 小时`));
       }
-      if (summary.recent_completed_artifacts?.length) {
-        const names = summary.recent_completed_artifacts.slice(0, 2).map(a => a.title).filter(Boolean).join("、");
-        if (names) metaList.append(element("p", `已完成成果：${names}`, "career-continue-line"));
-      }
-      if (summary.unverified_items?.length) {
-        const names = summary.unverified_items.slice(0, 2).map(u => u.title).filter(Boolean).join("、");
-        if (names) metaList.append(element("p", `待核验：${names}`, "career-continue-line is-warn"));
-      }
-      if (metaList.childNodes.length) container.append(metaList);
-
-      if (summary.next_steps?.length) {
-        const ul = element("ul", "", "career-continue-steps");
-        for (const step of summary.next_steps.slice(0, 2)) {
-          const suffix = step.hours != null ? `（约 ${step.hours}h）` : "";
-          ul.append(element("li", `${step.title}${suffix}`));
-        }
-        container.append(ul);
-      }
+      if (stats.childElementCount) content.append(stats);
 
       const proposalBox = element("div", "", "career-continue-proposal");
       proposalBox.hidden = true;
@@ -600,6 +585,7 @@
       }
 
       const hoursForm = element("form", "", "career-continue-hours");
+      hoursForm.id = "careerContinueHours";
       hoursForm.hidden = true;
       const hoursInput = document.createElement("input");
       hoursInput.type = "number";
@@ -619,6 +605,7 @@
         try {
           const proposal = await jsonFetch("/api/career-report/plan/replan", "POST", { weekly_hours: val });
           hoursForm.hidden = true;
+          adjustBtn.setAttribute("aria-expanded", "false");
           renderProposal(proposal);
         } catch (err) {
           proposalBox.replaceChildren(element("p", err.message, "career-continue-line is-warn"));
@@ -628,20 +615,31 @@
         }
       });
 
-      const actions = element("div", "", "career-continue-actions");
-      const continueBtn = element("button", "继续", "ca-button primary");
-      continueBtn.type = "button";
-      continueBtn.addEventListener("click", () => navigateNextStep(summary.next_steps?.[0]));
+      const actions = element("div", "", "career-continue-controls");
+      function control(label, symbol, primary = false) {
+        const button = element("button", "", `ca-button${primary ? " primary" : ""}`);
+        button.type = "button";
+        const icon = element("span", symbol, "career-continue-control-icon");
+        icon.setAttribute("aria-hidden", "true");
+        button.append(icon, element("span", label));
+        return button;
+      }
+      const continueBtn = control("继续上次任务", "▶", true);
+      const continueArrow = element("span", "→", "career-continue-control-arrow");
+      continueArrow.setAttribute("aria-hidden", "true");
+      continueBtn.append(continueArrow);
+      continueBtn.addEventListener("click", () => navigateNextStep(next));
 
-      const adjustBtn = element("button", "调整本周工时", "ca-button");
-      adjustBtn.type = "button";
+      const adjustBtn = control("调整本周工时", "◫");
+      adjustBtn.setAttribute("aria-controls", hoursForm.id);
+      adjustBtn.setAttribute("aria-expanded", "false");
       adjustBtn.addEventListener("click", () => {
         hoursForm.hidden = !hoursForm.hidden;
+        adjustBtn.setAttribute("aria-expanded", String(!hoursForm.hidden));
         if (!hoursForm.hidden) hoursInput.focus();
       });
 
-      const deferBtn = element("button", "暂缓", "ca-button");
-      deferBtn.type = "button";
+      const deferBtn = control("暂缓当前进度", "Ⅱ");
       deferBtn.addEventListener("click", async () => {
         deferBtn.disabled = true;
         try {
@@ -652,9 +650,17 @@
         }
       });
 
-      actions.append(continueBtn, adjustBtn, deferBtn);
-      const review = element("details");
-      review.append(element("summary", "复核计划"));
+      const review = element("div", "", "career-continue-review");
+      review.id = "careerContinueReview";
+      review.hidden = true;
+      const reviewBtn = control("复核计划", "↻");
+      reviewBtn.setAttribute("aria-controls", review.id);
+      reviewBtn.setAttribute("aria-expanded", "false");
+      reviewBtn.onclick = () => {
+        review.hidden = !review.hidden;
+        reviewBtn.setAttribute("aria-expanded", String(!review.hidden));
+      };
+      actions.append(continueBtn, adjustBtn, deferBtn, reviewBtn);
       async function proposeReview(button, payload) {
         button.disabled = true;
         try {
@@ -683,7 +689,8 @@
       };
       review.append(schedule);
       if (summary.review_due) {
-        review.open = true;
+        review.hidden = false;
+        reviewBtn.setAttribute("aria-expanded", "true");
         const due = element("button", "开始到期复核", "ca-button primary");
         due.type = "button";
         due.onclick = () => void proposeReview(due, { review_due: true, include_real_feedback: true });
@@ -719,7 +726,7 @@
         feedback.onclick = () => void proposeReview(feedback, { include_real_feedback: true });
         review.append(feedback);
       }
-      container.append(proposalBox, hoursForm, actions, review);
+      container.append(art, content, actions, proposalBox, hoursForm, review);
       container.hidden = false;
     } catch { /* Home entry paths stay available when saved state cannot load. */ }
   }

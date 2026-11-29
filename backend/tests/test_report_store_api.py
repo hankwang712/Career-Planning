@@ -501,6 +501,7 @@ def test_workspace_summary_restores_real_state_and_enforces_isolation(make_accou
     empty_data = empty.get_json()
     assert empty_data["has_active_progress"] is False
     assert empty_data["current_goal"] == ""
+    assert empty_data["task_progress"] is None
     assert empty_data["next_steps"] == []
 
     # Seed Alice's real goal, findings, verified artifact, and tracker tasks.
@@ -531,7 +532,11 @@ def test_workspace_summary_restores_real_state_and_enforces_isolation(make_accou
                     {"id": "t-clean", "title": "数据分析清洗练习", "status": "done",
                      "evidence": "cleaning.py", "evidence_status": "artifact_verified", "hours": 1.0},
                     {"id": "t-api", "title": "完成最小 FastAPI 接口", "status": "pending",
-                     "evidence_status": "missing", "requirement": "REST API 接口开发", "hours": 2.0},
+                     "evidence_status": "missing", "requirement": "REST API 接口开发", "hours": 2.0,
+                     "parent_phase": "p-practice", "phase": "实战练习"},
+                    {"id": "p-practice", "title": "实战练习", "status": "pending", "is_phase": True},
+                    {"id": "t-deferred", "title": "后续优化", "status": "pending", "hours": 4, "deferred": True},
+                    {"id": "t-conditional", "title": "远期行动", "status": "pending", "conditional": True},
                 ],
             },
         },
@@ -547,6 +552,7 @@ def test_workspace_summary_restores_real_state_and_enforces_isolation(make_accou
     assert summary["has_active_progress"] is True
     assert summary["current_goal"] == "Python 开发"
     assert summary["weekly_hours"] == 2.0
+    assert summary["task_progress"] == {"completed": 1, "total": 2, "remaining_hours": 2.0, "phase": "实战练习"}
     assert summary["last_finding"]["requirement"] == "REST API 接口开发"
     assert any(a["id"] == ev["id"] or a["id"] == "t-clean" for a in summary["recent_completed_artifacts"])
     assert any(u["title"] == "REST API 接口开发" for u in summary["unverified_items"])

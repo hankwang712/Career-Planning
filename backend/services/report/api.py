@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import threading
@@ -1514,6 +1515,23 @@ def api_career_report_workspace_summary():
     outcomes = planning_outcome_context(username)
     plan_items = tracker.get("plan_items") if isinstance(tracker.get("plan_items"), list) else []
 
+    parent_ids = {item.get("parent_phase") for item in plan_items if isinstance(item, dict) and item.get("parent_phase")}
+    tasks = [
+        item for item in plan_items if isinstance(item, dict)
+        and item.get("id") not in parent_ids and not item.get("is_roadmap")
+        and not item.get("conditional") and not item.get("deferred")
+    ]
+    remaining = [item for item in tasks if item.get("status") != "done"]
+    estimates = [item.get("hours") for item in remaining]
+    task_progress = {
+        "completed": len(tasks) - len(remaining),
+        "total": len(tasks),
+        "remaining_hours": round(sum(estimates), 1) if all(
+            isinstance(hours, (int, float)) and math.isfinite(hours) and hours > 0 for hours in estimates
+        ) else None,
+        "phase": str(remaining[0].get("phase") or "") if remaining else "",
+    } if tasks else None
+
     last_finding = None
     if findings:
         top = findings[0]
@@ -1667,6 +1685,7 @@ def api_career_report_workspace_summary():
 
     response = jsonify({
         "current_goal": current_goal,
+        "task_progress": task_progress,
         "weekly_hours": weekly_hours,
         "last_finding": last_finding,
         "recent_completed_artifacts": recent_completed_artifacts,

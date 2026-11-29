@@ -1,10 +1,20 @@
 <section id="careerContinue" class="career-continue" aria-label="继续上次任务" hidden></section>
 <section class="career-start" aria-label="从你的求职状态开始">
-    <button class="career-start-path" type="button" data-open-discovery>
-        <strong>探索我的职业方向</strong><span>从一段经历或已有简历出发，找到可验证的候选方向 →</span>
+    <button class="career-start-path career-start-explore" type="button" data-open-discovery>
+        <span class="career-start-icon" aria-hidden="true"></span>
+        <span class="career-start-copy">
+            <strong>探索我的职业方向</strong>
+            <span class="career-start-description">还不确定适合做什么？从一段经历或简历出发，发现更匹配的职业方向。</span>
+            <span class="career-start-cta" aria-hidden="true">开始探索 <span>→</span></span>
+        </span>
     </button>
-    <a class="career-start-path" href="{{ url_for('recruitment.page') }}">
-        <strong>推进我的求职目标</strong><span>已有目标岗位或 JD，直接查看岗位并准备申请 →</span>
+    <a class="career-start-path career-start-goal" href="{{ url_for('recruitment.page') }}">
+        <span class="career-start-icon" aria-hidden="true"></span>
+        <span class="career-start-copy">
+            <strong>推进我的求职目标</strong>
+            <span class="career-start-description">已有目标岗位或 JD？查看岗位、优化简历并准备申请。</span>
+            <span class="career-start-cta" aria-hidden="true">开始推进 <span>→</span></span>
+        </span>
     </a>
     <button class="ca-button" type="button" data-open-career-agent>职业决策助手</button>
 </section>
