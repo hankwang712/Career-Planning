@@ -268,7 +268,8 @@ def test_full_pipeline_heuristic_chain(server, make_account):
     funnel = owner.get(PIPE + "/funnel").get_json()
     by_key = {item["key"]: item["count"] for item in funnel["stages"]}
     assert by_key == {"crawled": 4, "cleaned": 3, "evaluated": 3, "pending": 0, "ready": 0,
-                      "prepared": 0, "draft_filled": 0, "delivered": 0, "replied": 0, "interview": 0}
+                      "prepared": 0, "draft_filled": 0, "delivered": 0, "replied": 0, "interview": 0,
+                      "offer_received": 0, "rejected": 0, "withdrawn": 0, "unknown": 0}
 
     deep = custom_row["deep_payload"]
     assert set(deep) >= {"extracted_skills", "ats_ability_analysis", "resume_audit", "dream_picture",
@@ -332,7 +333,6 @@ def test_full_pipeline_heuristic_chain(server, make_account):
     by_key = {item["key"]: item["count"] for item in funnel["stages"]}
     assert by_key["prepared"] == 2 and by_key["delivered"] == 0 and by_key["ready"] == 0 and by_key["pending"] == 1
     assert funnel["delivery_rate"] == 0
-    assert owner.post(PIPE + "/application-outcome", json={**custom, "outcome": "replied"}).status_code == 409
     assert owner.post(PIPE + "/application-outcome", json={**custom, "outcome": "sent"}).status_code == 200
     sent_at = job(owner, custom)["delivery_payload"]["sent_confirmed_at"]
     assert owner.post(PIPE + "/application-outcome", json={**custom, "outcome": "sent"}).status_code == 200
@@ -754,3 +754,255 @@ def test_combat_room_restore_cherrypick_and_sse_tasks(server, make_account):
             break
         time.sleep(0.1)
     assert final_status == "completed"
+
+
+def test_phase0_dry_run_draft_and_sent_confirmed_funnel_separation(server, make_account, monkeypatch):
+    from services import db, recruitment_chrome, recruitment_pipeline
+
+    owner = setup_account(server, make_account, "phase0-funnel-sep")
+    url_dry = "https://www.zhipin.com/job_detail/phase0-dry.html"
+    url_draft = "https://www.zhipin.com/job_detail/phase0-draft.html"
+    dry_job = add_job(owner, url_dry, {**JOB_MASS, "url": url_dry}, source="boss")
+    draft_job = add_job(owner, url_draft, {**JOB_MASS, "url": url_draft}, source="boss")
+    with db._get_conn() as conn:
+        for ident in (dry_job, draft_job):
+            conn.execute(
+                "UPDATE recruitment_pipeline SET stage='queued', greeting_payload=? WHERE owner=? AND source=? AND url_key=?",
+                ('{"text":"您好，我对贵司岗位很感兴趣，期待进一步沟通。","legal":true}', owner.email, ident["source"], ident["url_key"]),
+            )
+
+    # 1. Dry-run prepares materials, never increments confirmed sent
+    dry_res = owner.post(PIPE + "/deliver_dry", json={"ids": [dry_job]})
+    assert dry_res.status_code == 200
+    assert dry_res.get_json()["prepared"] == 1 and dry_res.get_json()["delivered"] == 0
+
+    # 2. Chrome Bridge draft fill increments draft_filled, never increments confirmed sent
+    monkeypatch.setattr(
+        recruitment_chrome,
+        "open_platform_draft_chat",
+        lambda source, url, greeting: {"ok": True, "status": "draft_filled", "message": "ok", "url": url},
+    )
+    draft_res = owner.post(PIPE + "/deliver_draft", json=draft_job)
+    assert draft_res.status_code == 200 and draft_res.get_json()["status"] == "draft_filled"
+
+    funnel = owner.get(PIPE + "/funnel").get_json()
+    by_key = {item["key"]: item["count"] for item in funnel["stages"]}
+    assert by_key["prepared"] == 1
+    assert by_key["draft_filled"] == 1
+    assert by_key["delivered"] == 0
+    assert job(owner, dry_job)["business_status"] == "materials_prepared"
+    assert job(owner, draft_job)["business_status"] == "draft_filled"
+
+    # 3. User confirms sent -> delivered becomes 1; repeat confirm is idempotent
+    c1 = owner.post(PIPE + "/application-outcome", json={**dry_job, "outcome": "sent_confirmed"})
+    assert c1.status_code == 200
+    first_ts = c1.get_json()["delivery"]["sent_confirmed_at"]
+    first_events = len(c1.get_json()["outcome_events"])
+    c2 = owner.post(PIPE + "/application-outcome", json={**dry_job, "outcome": "sent"})
+    assert c2.status_code == 200
+    assert c2.get_json()["delivery"]["sent_confirmed_at"] == first_ts
+    assert len(c2.get_json()["outcome_events"]) == first_events
+
+    funnel = owner.get(PIPE + "/funnel").get_json()
+    by_key = {item["key"]: item["count"] for item in funnel["stages"]}
+    assert by_key["delivered"] == 1
+
+    # 4. Unreplied confirmed-sent job remains unknown feedback (never inferred as rejection/gap)
+    with server.app.app_context():
+        obs = recruitment_pipeline.planning_outcome_context(owner.email)
+        assert len(obs) == 1
+        assert obs[0]["status"] == "sent"
+        assert obs[0]["business_status"] == "sent_confirmed"
+        assert obs[0]["feedback_status"] == "unknown"
+        assert "无回复不推断为能力不足或拒绝" in obs[0]["feedback_note"]
+
+
+def test_phase0_repeatable_legacy_delivery_migration(server, make_account):
+    from services import db, recruitment_pipeline
+
+    owner = make_account("phase0-legacy-mig")
+    dry_legacy = add_job(owner, "legacy:dry", JOB_CUSTOM)
+    ambig_legacy = add_job(owner, "legacy:ambig", JOB_MASS)
+    confirmed = add_job(owner, "legacy:sent", JOB_MASS)
+    now = time.time()
+
+    with db._get_conn() as conn:
+        conn.execute(
+            "UPDATE recruitment_pipeline SET stage='delivered', follow_status='已投递', delivery_payload=? "
+            "WHERE owner=? AND source=? AND url_key=?",
+            (json.dumps({"status": "delivered", "mode": "dry-run", "delivered_at": now,
+                         "package": {"mode": "dry-run", "title": JOB_CUSTOM["title"]}}),
+             owner.email, dry_legacy["source"], dry_legacy["url_key"]),
+        )
+        conn.execute(
+            "UPDATE recruitment_pipeline SET stage='delivered', follow_status='已投递', delivery_payload=? "
+            "WHERE owner=? AND source=? AND url_key=?",
+            (json.dumps({"status": "delivered", "delivered_at": now}),
+             owner.email, ambig_legacy["source"], ambig_legacy["url_key"]),
+        )
+        conn.execute(
+            "UPDATE recruitment_pipeline SET stage='delivered', follow_status='本人确认已发送', delivery_payload=? "
+            "WHERE owner=? AND source=? AND url_key=?",
+            (json.dumps({"status": "sent", "sent_confirmed_at": now}),
+             owner.email, confirmed["source"], confirmed["url_key"]),
+        )
+        first = recruitment_pipeline.migrate_legacy_delivery_records(conn)
+        assert first["migrated_prepared"] == 1
+        assert first["migrated_unknown"] == 1
+        assert first["total"] == 2
+        # Repeatable / idempotent second run
+        second = recruitment_pipeline.migrate_legacy_delivery_records(conn)
+        assert second["total"] == 0
+
+    dry_row = job(owner, dry_legacy)
+    assert dry_row["application_status"] == "prepared"
+    assert dry_row["business_status"] == "materials_prepared"
+    assert dry_row["follow_status"] == "材料已准备"
+    assert dry_row["delivery_payload"]["legacy_delivery_snapshot"]["payload"]["status"] == "delivered"
+    assert "sent_confirmed_at" not in dry_row["delivery_payload"]
+
+    ambig_row = job(owner, ambig_legacy)
+    assert ambig_row["application_status"] == "unknown"
+    assert ambig_row["business_status"] == "unknown"
+    assert ambig_row["follow_status"] == "进度不明"
+    assert ambig_row["delivery_payload"]["legacy_delivery_snapshot"]["follow_status"] == "已投递"
+    assert "sent_confirmed_at" not in ambig_row["delivery_payload"]
+
+    funnel = owner.get(PIPE + "/funnel").get_json()
+    by_key = {item["key"]: item["count"] for item in funnel["stages"]}
+    assert by_key["prepared"] == 1
+    assert by_key["unknown"] == 1
+    assert by_key["delivered"] == 1
+    assert any("进度不明" in note for note in funnel["funnel_notes"])
+
+
+def test_delivery_upgrade_keeps_pre_migration_sqlite_snapshot(make_account, monkeypatch, tmp_path):
+    import sqlite3
+    import threading
+
+    from services import db, db_backup
+
+    owner = make_account("delivery-backup")
+    legacy = add_job(owner, "legacy:backup", JOB_CUSTOM)
+    upgrade_db = tmp_path / "app.db"
+    with sqlite3.connect(upgrade_db) as copy:
+        db._get_conn().backup(copy)
+        copy.execute("DELETE FROM auth_settings WHERE name=?", (db._DELIVERY_MIGRATION,))
+        copy.execute(
+            "UPDATE recruitment_pipeline SET stage='delivered', follow_status='已投递', delivery_payload=? "
+            "WHERE owner=? AND source=? AND url_key=?",
+            (json.dumps({"status": "delivered", "mode": "dry-run", "delivered_at": time.time()}),
+             owner.email, legacy["source"], legacy["url_key"]),
+        )
+    copy.close()
+    monkeypatch.setattr(db, "APP_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(db, "DB_PATH", str(upgrade_db))
+    monkeypatch.setattr(db, "_local", threading.local())
+    monkeypatch.setattr(db_backup, "BACKUP_DIR", tmp_path / "backups")
+    query = "SELECT delivery_payload FROM recruitment_pipeline WHERE owner=?"
+
+    db.init_db()
+    try:
+        assert json.loads(db._get_conn().execute(query, (owner.email,)).fetchone()[0])["status"] == "prepared"
+        snapshot_path = db_backup.BACKUP_DIR / db_backup.DELIVERY_MIGRATION_BACKUP
+        with sqlite3.connect(snapshot_path) as snapshot:
+            assert json.loads(snapshot.execute(query, (owner.email,)).fetchone()[0])["status"] == "delivered"
+        snapshot.close()
+        backup_bytes = snapshot_path.read_bytes()
+        db.init_db()
+        assert snapshot_path.read_bytes() == backup_bytes
+    finally:
+        db._get_conn().close()
+
+
+def test_phase0_nonlinear_external_direct_apply_and_cross_account_isolation(server, make_account):
+    from services import recruitment_pipeline
+
+    owner = make_account("phase0-external")
+    other = make_account("phase0-other")
+    ext_job = add_job(owner, "ext:direct-interview", JOB_CUSTOM, source="boss")
+
+    # Directly record interview on a 'collected' job (external direct apply, no sent_confirmed_at)
+    res = owner.post(PIPE + "/application-outcome", json={
+        **ext_job,
+        "outcome": "interview_scheduled",
+        "record_source": "external_direct",
+        "note": "外部直投直接约面",
+    })
+    assert res.status_code == 200
+    body = res.get_json()
+    assert body["application_status"] == "interview"
+    assert body["business_status"] == "interview_scheduled"
+    assert body["stage"] == "collected"
+    assert "sent_confirmed_at" not in body["delivery"]
+
+    funnel = owner.get(PIPE + "/funnel").get_json()
+    by_key = {item["key"]: item["count"] for item in funnel["stages"]}
+    assert by_key["delivered"] == 0, "External direct interview must NOT inflate confirmed sent count"
+    assert by_key["interview"] == 1
+    assert funnel["external_direct_outcomes"] == 1
+    assert any("外部直接申请" in note for note in funnel["funnel_notes"])
+
+    # Cross-account isolation
+    assert other.post(PIPE + "/application-outcome", json={**ext_job, "outcome": "offer_received"}).status_code == 404
+    with server.app.app_context():
+        obs = recruitment_pipeline.planning_outcome_context(owner.email)
+        assert len(obs) == 1
+        assert obs[0]["status"] == "interview"
+        assert obs[0]["business_status"] == "interview_scheduled"
+        assert obs[0]["sent_confirmed_at"] is None
+        assert obs[0]["external_direct"] is True
+        assert recruitment_pipeline.planning_outcome_context(other.email) == []
+
+
+def test_phase0_status_correction_preserves_event_history_and_all_statuses(server, make_account):
+    owner = setup_account(server, make_account, "phase0-correction")
+    ident = add_job(owner, "corr:1", JOB_CUSTOM, source="boss")
+
+    # 1. Confirm sent
+    r1 = owner.post(PIPE + "/application-outcome", json={**ident, "outcome": "sent_confirmed", "note": "在平台发出"})
+    assert r1.status_code == 200
+    events1 = r1.get_json()["outcome_events"]
+    assert len(events1) == 1
+    ev0 = events1[0]
+    assert set(ev0) >= {
+        "event_id", "outcome", "occurred_at", "source", "material_version",
+        "platform", "job_id", "owner", "note", "is_correction", "replaces_event_id",
+    }
+    assert ev0["outcome"] == "sent_confirmed" and ev0["is_correction"] is False
+    assert ev0["platform"] == "boss" and ev0["owner"] == owner.email
+    assert {s["key"]: s["count"] for s in owner.get(PIPE + "/funnel").get_json()["stages"]}["delivered"] == 1
+
+    # 2. Correct back to unknown -> clears sent_confirmed_at and decreases confirmed-sent count, keeps history
+    r2 = owner.post(PIPE + "/application-outcome", json={
+        **ident,
+        "outcome": "unknown",
+        "action": "correct",
+        "note": "误点了已发送",
+    })
+    assert r2.status_code == 200
+    body2 = r2.get_json()
+    assert body2["application_status"] == "unknown"
+    assert body2["business_status"] == "unknown"
+    assert "sent_confirmed_at" not in body2["delivery"]
+    events2 = body2["outcome_events"]
+    assert len(events2) == 2
+    assert events2[0]["event_id"] == ev0["event_id"]
+    assert events2[1]["is_correction"] is True
+    assert events2[1]["replaces_event_id"] == ev0["event_id"]
+    assert events2[1]["outcome"] == "unknown"
+    by_key = {s["key"]: s["count"] for s in owner.get(PIPE + "/funnel").get_json()["stages"]}
+    assert by_key["delivered"] == 0 and by_key["unknown"] == 1
+
+    # 3. Record offer_received, rejected, withdrawn on separate jobs
+    j_offer = add_job(owner, "corr:offer", JOB_MASS)
+    j_rej = add_job(owner, "corr:rej", JOB_MASS)
+    j_wd = add_job(owner, "corr:wd", JOB_MASS)
+    assert owner.post(PIPE + "/application-outcome", json={**j_offer, "outcome": "offer_received"}).status_code == 200
+    assert owner.post(PIPE + "/application-outcome", json={**j_rej, "outcome": "rejected"}).status_code == 200
+    assert owner.post(PIPE + "/application-outcome", json={**j_wd, "outcome": "withdrawn"}).status_code == 200
+    by_key = {s["key"]: s["count"] for s in owner.get(PIPE + "/funnel").get_json()["stages"]}
+    assert by_key["offer_received"] == 1
+    assert by_key["rejected"] == 1
+    assert by_key["withdrawn"] == 1
+    assert by_key["delivered"] == 0

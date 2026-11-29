@@ -603,46 +603,156 @@
         deliverBtn.lastChild.textContent = selected.size ? `准备所选材料 (${selected.size})` : "准备所选材料";
       }
 
-      function outcomeControls(job) {
+      const OUTCOME_ACTIONS = [
+        ["sent_confirmed", "确认已发送"],
+        ["reply_received", "收到回复"],
+        ["interview_scheduled", "进入面试"],
+        ["offer_received", "收到Offer"],
+        ["rejected", "已拒绝"],
+        ["withdrawn", "已撤回"],
+      ];
+      const CORRECTION_TARGETS = [
+        ["not_prepared", "待准备"],
+        ["materials_prepared", "材料已准备"],
+        ["draft_filled", "草稿已填入"],
+        ["sent_confirmed", "本人确认已发送"],
+        ["reply_received", "收到回复"],
+        ["interview_scheduled", "进入面试"],
+        ["offer_received", "收到Offer"],
+        ["rejected", "已拒绝"],
+        ["withdrawn", "已撤回"],
+        ["unknown", "进度不明"],
+      ];
+
+      function renderEventHistory(container, events) {
+        container.replaceChildren();
+        const list = Array.isArray(events) ? events : [];
+        if (!list.length) {
+          container.append(node("p", "暂无事件记录。", "rp-muted"));
+          return;
+        }
+        const ul = node("ul", "", "rp-outcome-events");
+        for (const ev of [...list].reverse()) {
+          const li = node("li");
+          const label = RP.APPLICATION_STATUS_LABELS?.[ev.outcome] || ev.outcome;
+          const prefix = ev.is_correction ? "[纠错] " : "";
+          const ts = ev.occurred_at ? RP.fmtTime(ev.occurred_at) : "";
+          const noteText = ev.note ? ` · ${ev.note}` : "";
+          li.textContent = `${ts} ${prefix}${label}${noteText}`.trim();
+          ul.append(li);
+        }
+        container.append(ul);
+      }
+
+      function outcomeControls(job, { showHistoryOpen = false, onChanged = null } = {}) {
+        const wrap = node("div", "", "rp-dl-outcome-wrap");
         const controls = node("div", "", "rp-dl-actions");
-        controls.append(node("span", job.followStatus || "待准备", "rp-muted"));
         const status = job.applicationStatus || "pending";
+        const statusLabel = RP.APPLICATION_STATUS_LABELS?.[status] || job.followStatus || "待准备";
+        controls.append(node("span", statusLabel, "rp-muted"));
+
         if (job.stage === "delivered" && status === "prepared" && ["boss", "zhilian", "51job"].includes(job.source)) {
           const draft = button("填入平台草稿", "rp-btn-sm rp-btn-ghost", "message");
           draft.addEventListener("click", async () => {
             draft.disabled = true;
+            toast("岗位打开后，请在 Chrome 中打开聊天输入框，程序将填入草稿。");
             try {
               await pipelineApi("/deliver_draft", { source: job.source, url_key: job.url_key });
               job.applicationStatus = "draft_filled";
               job.followStatus = "草稿已填入";
-              if (alive(token, body)) paintDelivered();
+              if (alive(token, body)) { paintDelivered(); onChanged?.(); }
               void RP.refresh({ silent: true });
             } catch (error) { toast(error.message, "error"); }
             finally { draft.disabled = false; }
           });
           controls.append(draft);
         }
-        const options = ["sent", "replied", "interview"].includes(status)
-          ? [["replied", "收到回复"], ["interview", "进入面试"]].filter(([value]) => value !== status && status !== "interview")
-          : [["sent", "我已在平台发送"]];
-        options.forEach(([outcome, label]) => {
+
+        const currentCanon = job.businessStatus || "";
+        OUTCOME_ACTIONS.forEach(([outcome, label]) => {
           const action = button(label, "rp-btn-sm rp-btn-ghost", "check");
+          if (currentCanon === outcome) action.dataset.active = "1";
           action.addEventListener("click", async () => {
             action.disabled = true;
             try {
-              const result = await pipelineApi("/application-outcome", { source: job.source, url_key: job.url_key, outcome });
-              job.applicationStatus = result.application_status;
-              job.followStatus = { sent: "本人确认已发送", replied: "收到招聘者回复", interview: "进入面试" }[result.application_status];
-              job.stage = "delivered";
-              job.tab = job.saved ? "saved" : "delivered";
-              if (alive(token, body)) { paintQueue(); paintDelivered(); }
-              void RP.refresh({ silent: true });
+              const res = await RP.recordApplicationOutcome(job, { outcome });
+              toast(`已记录：${label}`, "success");
+              if (alive(token, body)) {
+                renderEventHistory(historyBody, res.outcome_events);
+                paintQueue();
+                paintDelivered();
+                onChanged?.(res);
+              }
             } catch (error) { toast(error.message, "error"); }
             finally { action.disabled = false; }
           });
           controls.append(action);
         });
-        return controls;
+
+        const correctToggle = button("纠错", "rp-btn-sm rp-btn-ghost", "rotate");
+        controls.append(correctToggle);
+
+        const correctPane = node("div", "", "rp-dl-correct");
+        correctPane.hidden = true;
+        const targetSelect = node("select", "", "rp-gr-select");
+        CORRECTION_TARGETS.forEach(([val, lbl]) => {
+          const opt = node("option", lbl);
+          opt.value = val;
+          if (val === currentCanon) opt.selected = true;
+          targetSelect.append(opt);
+        });
+        const noteInput = input("text", { maxlength: "200", placeholder: "纠错备注（可选）" });
+        const saveCorrect = button("确认纠错", "rp-btn-sm rp-btn-primary", "check");
+        saveCorrect.addEventListener("click", async () => {
+          saveCorrect.disabled = true;
+          try {
+            const res = await RP.recordApplicationOutcome(job, {
+              outcome: targetSelect.value,
+              correct: true,
+              note: noteInput.value.trim(),
+            });
+            noteInput.value = "";
+            correctPane.hidden = true;
+            toast("状态已纠错并保留历史记录。", "success");
+            if (alive(token, body)) {
+              renderEventHistory(historyBody, res.outcome_events);
+              paintQueue();
+              paintDelivered();
+              onChanged?.(res);
+            }
+          } catch (error) { toast(error.message, "error"); }
+          finally { saveCorrect.disabled = false; }
+        });
+        correctPane.append(targetSelect, noteInput, saveCorrect);
+        correctToggle.addEventListener("click", () => { correctPane.hidden = !correctPane.hidden; });
+
+        const historyFold = node("details", "", "rp-outcome-fold");
+        const historySummary = node("summary", job.outcomeCount ? `事件记录 (${job.outcomeCount})` : "事件记录");
+        const historyBody = node("div", "", "rp-outcome-body");
+        historyFold.append(historySummary, historyBody);
+        let historyLoaded = false;
+        const loadHistory = async () => {
+          if (historyLoaded) return;
+          historyBody.textContent = "加载中…";
+          try {
+            const payload = await RP.fetchJobPayload(job);
+            if (!alive(token, body)) return;
+            historyLoaded = true;
+            const events = payload?.outcome_events || payload?.delivery_payload?.outcome_events || [];
+            historySummary.textContent = `事件记录 (${events.length})`;
+            renderEventHistory(historyBody, events);
+          } catch (error) {
+            if (alive(token, body)) historyBody.textContent = error.message;
+          }
+        };
+        historyFold.addEventListener("toggle", () => { if (historyFold.open) void loadHistory(); });
+        if (showHistoryOpen) {
+          historyFold.open = true;
+          void loadHistory();
+        }
+
+        wrap.append(controls, correctPane, historyFold);
+        return wrap;
       }
       function paintQueue() {
         const jobs = state.jobs.filter((job) => job.tab === "queued");
@@ -684,7 +794,7 @@
             const draftBtn = button(`填入${pLabel}草稿（不发送）`, "rp-dl-draft-btn", "message");
             draftBtn.addEventListener("click", async () => {
               draftBtn.disabled = true;
-              setFeedback(deliverFeedback, `正在 Chrome 打开${pLabel}「${job.title}」并填入打招呼语草稿…`);
+              setFeedback(deliverFeedback, `正在 Chrome 打开${pLabel}「${job.title}」，请在 Chrome 中打开聊天输入框。`);
               try {
                 const res = await pipelineApi("/deliver_draft", { source: job.source, url_key: job.url_key });
                 if (!alive(token, body)) return;
@@ -693,7 +803,7 @@
                 job.followStatus = "草稿已填入";
                 paintQueue();
                 void RP.refresh({ silent: true });
-                toast(`已填入${pLabel}聊天草稿，切换 Chrome 按 Enter 发送。`, "success");
+                toast(`已填入${pLabel}聊天草稿，未发送。`, "success");
               } catch (error) {
                 if (alive(token, body)) {
                   setFeedback(deliverFeedback, error.message, "error");
@@ -795,10 +905,12 @@
         }
       }
       function paintDelivered() {
-        const jobs = state.jobs.filter((job) => job.stage === "delivered");
+        const jobs = state.jobs.filter((job) =>
+          job.stage === "delivered" || (job.applicationStatus && job.applicationStatus !== "pending")
+        );
         delBadge.textContent = `${jobs.length} 岗`;
         if (!jobs.length) {
-          deliveredList.replaceChildren(emptyBlock("暂无归档记录", "完成投递归档后会在这里留档备查。"));
+          deliveredList.replaceChildren(emptyBlock("暂无申请记录", "准备材料或记录外部直投进展后会显示在这里。"));
           return;
         }
         deliveredList.replaceChildren(...jobs.slice(0, 30).map((job) => {
@@ -807,7 +919,7 @@
           const titleBox = node("div", "", "rp-rv-card-title");
           titleBox.append(
             node("strong", job.title || "未命名岗位"),
-            node("span", [job.company, job.updatedAt ? "归档 " + RP.fmtTime(job.updatedAt) : ""].filter(Boolean).join(" · "))
+            node("span", [job.company, RP.sourceLabel(job.source), job.updatedAt ? RP.fmtTime(job.updatedAt) : ""].filter(Boolean).join(" · "))
           );
           const view = button("查看投递包", "rp-btn-sm rp-btn-ghost", "eye");
           view.addEventListener("click", () => openPackage(job));
@@ -819,7 +931,22 @@
       deliveredCard.append(delHead, deliveredList, packageView);
       paintQueue();
       paintDelivered();
-      body.append(gateCard, queueCard, deliveredCard);
+      if (ctx.job) {
+        const focusCard = node("div", "", "rp-gr-card");
+        const focusHead = node("div", "", "rp-dl-sec-head");
+        const focusTitle = node("div", "", "rp-gr-base-title");
+        focusTitle.append(icon("target"), node("strong", `${ctx.job.title || "当前岗位"} · 进展记录`));
+        focusHead.append(focusTitle);
+        const focusBody = node("div");
+        const paintFocus = () => {
+          focusBody.replaceChildren(outcomeControls(ctx.job, { showHistoryOpen: true, onChanged: paintFocus }));
+        };
+        paintFocus();
+        focusCard.append(focusHead, focusBody);
+        body.append(focusCard, gateCard, queueCard, deliveredCard);
+      } else {
+        body.append(gateCard, queueCard, deliveredCard);
+      }
 
       loadConfig().then((data) => {
         if (!alive(token, body)) return;

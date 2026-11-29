@@ -26,6 +26,34 @@ def append_learning_context(request, state, owner=None):
         for outcome in planning_outcome_context(owner)[-4:]:
             observations.append({"application_observation": outcome,
                                  "interpretation": "用户确认的申请结果；回复或面试不等同于录用，无回复不推断为拒绝。"})
+        try:
+            from services.career import list_career_evidence, list_career_findings
+
+            verified_refs = list_career_evidence(owner, verification_status="artifact_verified", limit=4)
+            for ref in verified_refs:
+                observations.append({
+                    "verified_evidence": {
+                        "id": ref.get("id"),
+                        "source_type": ref.get("source_type"),
+                        "target": ref.get("target"),
+                        "requirement": ref.get("requirement"),
+                        "quote": str(ref.get("quote") or "")[:500],
+                        "verification_status": ref.get("verification_status"),
+                    }
+                })
+            review_findings = list_career_findings(owner, only_needs_review=True, limit=4)
+            for finding in review_findings:
+                observations.append({
+                    "needs_review_finding": {
+                        "id": finding.get("id"),
+                        "target": finding.get("target"),
+                        "requirement": finding.get("requirement"),
+                        "capability_status": finding.get("capability_status"),
+                        "review_reason": str(finding.get("review_reason") or "")[:300],
+                    }
+                })
+        except Exception:
+            pass
     if not observations:
         return request
     import json
@@ -35,7 +63,7 @@ def append_learning_context(request, state, owner=None):
     remaining = 20000 - len(evidence) - len(prefix)
     if remaining > 0:
         records = []
-        for observation in observations[-8:]:
+        for observation in observations[-12:]:
             line = json.dumps(observation, ensure_ascii=False)
             if len("\n".join(records + [line])) > remaining:
                 break

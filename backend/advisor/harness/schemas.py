@@ -23,6 +23,7 @@ RunStatus = Literal[
     "queued",
     "running",
     "waiting_approval",
+    "waiting_user_input",
     "blocked",
     "succeeded",
     "failed",
@@ -118,6 +119,9 @@ class RunBudget(BaseModel):
     )
     max_tool_result_chars: int = Field(default=1200, ge=200, le=20000)
     compact_trigger_ratio: float = Field(default=0.85, ge=0.5, le=1.0)
+    max_tool_retries: int = Field(default=1, ge=0, le=5)
+    max_tokens: int | None = Field(default=None, ge=1)
+    max_wall_seconds: float | None = Field(default=None, gt=0)
 
 
 class RunEvent(BaseModel):
@@ -141,6 +145,7 @@ class RunResult(BaseModel):
     completion_tokens: int = 0
     cached_prompt_tokens: int = 0
     pending_approval_id: str | None = None
+    pending_user_prompt: str | None = None
     artifacts: list[ArtifactRef] = Field(default_factory=list)
     events: list[RunEvent] = Field(default_factory=list)
     verification_errors: list[str] = Field(default_factory=list)

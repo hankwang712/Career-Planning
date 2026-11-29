@@ -185,6 +185,29 @@
     rewritten: "已改写", greeted: "打招呼已生成", approval: "待审批", queued: "待投递",
     delivered: "申请记录", rejected: "已淘汰", failed: "执行失败", reeval: "待重评"
   };
+  const APPLICATION_STATUS_LABELS = {
+    pending: "待准备", not_prepared: "待准备",
+    prepared: "材料已准备", materials_prepared: "材料已准备",
+    draft_filled: "草稿已填入",
+    sent: "本人确认已发送", sent_confirmed: "本人确认已发送",
+    replied: "收到回复", reply_received: "收到回复",
+    interview: "进入面试", interview_scheduled: "进入面试",
+    offer_received: "收到Offer",
+    rejected: "已拒绝",
+    withdrawn: "已撤回",
+    unknown: "进度不明"
+  };
+  const APPLICATION_STATUS_TONES = {
+    prepared: "info", materials_prepared: "info",
+    draft_filled: "info",
+    sent: "accent", sent_confirmed: "accent",
+    replied: "success", reply_received: "success",
+    interview: "success", interview_scheduled: "success",
+    offer_received: "success",
+    rejected: "danger",
+    withdrawn: "muted",
+    unknown: "warning"
+  };
   const STAGE_ORDER = ["collected", "cleaned", "screened", "deep", "rewritten", "greeted", "approval", "queued", "delivered"];
   const IN_PROGRESS = new Set(["collected", "cleaned", "screened", "deep", "rewritten", "greeted"]);
   const TABS = ["all", "review", "saved", "rejected", "in_progress", "reeval", "approval", "queued", "delivered", "failed"];
@@ -209,9 +232,15 @@
     { match: /clean/, icon: "filter", tone: "brass" },
     { match: /eval|screen|ai/, icon: "sparkles", tone: "info" },
     { match: /approv|pending|review/, icon: "shield", tone: "warning" },
-    { match: /ready|queu/, icon: "send", tone: "accent" },
-    { match: /deliver|success/, icon: "check-circle", tone: "success" }
+    { match: /ready|queu|prepared/, icon: "file-text", tone: "accent" },
+    { match: /draft/, icon: "pen", tone: "info" },
+    { match: /deliver|success/, icon: "send", tone: "success" },
+    { match: /repl/, icon: "message", tone: "success" },
+    { match: /interview|offer/, icon: "check-circle", tone: "success" },
+    { match: /reject|withdraw/, icon: "x", tone: "danger" },
+    { match: /unknown/, icon: "alert", tone: "warning" }
   ];
+  const OPTIONAL_FUNNEL_KEYS = new Set(["offer_received", "rejected", "withdrawn", "unknown"]);
 
   const state = {
     funnel: null, rail: null, config: null,
@@ -282,6 +311,8 @@
     job.stage = raw.stage || "collected";
     job.followStatus = raw.follow_status || "";
     job.applicationStatus = raw.application_status || "pending";
+    job.businessStatus = raw.business_status || "";
+    job.outcomeCount = Number(raw.outcome_count) || 0;
     job.grade = gradeOf(raw.grade);
     const score = raw.score ?? null;
     job.score = score != null && score !== "" && Number.isFinite(Number(score)) ? Number(score) : null;
@@ -347,7 +378,8 @@
     const rate = data.delivery_rate ?? data.conversion ?? (evaluated ? Math.round(delivered / Math.max(evaluated, 1) * 100) : 0);
     animateNumber(byId("rpDeliveryRate"), Number(rate) || 0, "%");
     const parts = [];
-    stages.forEach((stage, index) => {
+    const visibleStages = stages.filter((stage) => !OPTIONAL_FUNNEL_KEYS.has(stage.key) || Number(stage.count) > 0);
+    visibleStages.forEach((stage, index) => {
       if (index) {
         const arrow = node("span", "", "rp-funnel-arrow");
         arrow.append(icon("arrow-right"));
@@ -369,6 +401,12 @@
       animateNumber(num, Number(stage.count) || 0);
     });
     root.replaceChildren(...parts);
+    const notesEl = byId("rpFunnelNotes");
+    if (notesEl) {
+      const notes = Array.isArray(data?.funnel_notes) ? data.funnel_notes.filter(Boolean) : [];
+      notesEl.hidden = !notes.length;
+      notesEl.replaceChildren(...notes.map((text) => node("p", text, "rp-muted")));
+    }
     state.funnelTotal = total;
   }
 
@@ -890,6 +928,11 @@
   }
 
   function statusBadge(job) {
+    if (job.applicationStatus && job.applicationStatus !== "pending") {
+      const badge = node("span", APPLICATION_STATUS_LABELS[job.applicationStatus] || job.followStatus || STAGE_LABELS[job.stage], "rp-status-badge");
+      badge.dataset.tone = APPLICATION_STATUS_TONES[job.applicationStatus] || "accent";
+      return badge;
+    }
     const tones = { approval: "warning", queued: "accent", delivered: "success", rejected: "danger", failed: "danger", reeval: "info" };
     const badge = node("span", STAGE_LABELS[job.stage] || job.stage, "rp-status-badge");
     badge.dataset.tone = tones[job.stage] || (IN_PROGRESS.has(job.stage) ? "accent" : "muted");
@@ -964,17 +1007,22 @@
       actions.append(
         actionButton("放行", "rp-btn-success", () => decide(job, "approve"), "check"),
         actionButton("重评", "rp-btn-ghost", () => decide(job, "reeval"), "rotate"),
-        actionButton("淘汰", "rp-btn-danger", () => decide(job, "reject"), "x")
+        actionButton("淘汰", "rp-btn-danger", () => decide(job, "reject"), "x"),
+        actionButton("进展", "rp-btn-ghost", () => openDrawer("delivering", { job }), "target")
       );
     } else if (tab === "queued") {
       actions.append(
         actionButton("准备材料", "rp-btn-accent", () => deliverJobs([job]), "send"),
+        actionButton("进展", "rp-btn-ghost", () => openDrawer("delivering", { job }), "target"),
         actionButton("终止", "rp-btn-ghost", () => abandonDelivery(job), "stop")
       );
     } else if (tab === "delivered") {
-      actions.append(actionButton("详情", "rp-btn-ghost", () => openDrawer("delivering", { job }), "eye"));
+      actions.append(actionButton("进展", "rp-btn-ghost", () => openDrawer("delivering", { job }), "eye"));
     } else if (tab === "reeval") {
-      actions.append(actionButton("重评", "rp-btn-accent", () => runScreenBatch(), "rotate"));
+      actions.append(
+        actionButton("重评", "rp-btn-accent", () => runScreenBatch(), "rotate"),
+        actionButton("进展", "rp-btn-ghost", () => openDrawer("delivering", { job }), "target")
+      );
     } else if (tab === "failed") {
       actions.append(
         actionButton("重试", "rp-btn-accent", () => retryJob(job), "rotate"),
@@ -985,10 +1033,14 @@
     } else if (tab === "in_progress" && job.hasRewrite && job.hasGreeting) {
       actions.append(
         actionButton("作战室", "rp-btn-ghost", () => window.RP?.openCombatRoom ? window.RP.openCombatRoom(job) : openDrawer("rewriting", { job }), "sliders"),
-        actionButton("去审批", "rp-btn-success", () => openDrawer("review", { job }), "shield")
+        actionButton("去审批", "rp-btn-success", () => openDrawer("review", { job }), "shield"),
+        actionButton("进展", "rp-btn-ghost", () => openDrawer("delivering", { job }), "target")
       );
     } else if (tab === "in_progress") {
-      actions.append(actionButton("作战室", "rp-btn-ghost", () => window.RP?.openCombatRoom ? window.RP.openCombatRoom(job) : openDrawer("rewriting", { job }), "sliders"));
+      actions.append(
+        actionButton("作战室", "rp-btn-ghost", () => window.RP?.openCombatRoom ? window.RP.openCombatRoom(job) : openDrawer("rewriting", { job }), "sliders"),
+        actionButton("进展", "rp-btn-ghost", () => openDrawer("delivering", { job }), "target")
+      );
     }
     actions.append(saveButton(job));
     return actions;
@@ -1563,6 +1615,24 @@
         toast(error.message, "error");
       })
       .finally(() => { state.bulkBusy = false; renderTabBanner(); });
+  }
+  async function recordApplicationOutcome(job, { outcome, correct = false, note = "" }) {
+    const body = { source: job.source, url_key: job.url_key, outcome };
+    if (correct) body.action = "correct";
+    if (note) body.note = note;
+    const result = await pipelineApi("/application-outcome", body);
+    const fromTab = job.tab;
+    job.applicationStatus = result.application_status;
+    job.businessStatus = result.business_status || "";
+    job.followStatus = result.follow_status || APPLICATION_STATUS_LABELS[result.application_status] || job.followStatus;
+    if (result.stage) job.stage = result.stage;
+    job.outcomeCount = Array.isArray(result.outcome_events) ? result.outcome_events.length : job.outcomeCount;
+    job.tab = tabOf(job);
+    adjustCounts(fromTab, job.tab);
+    payloadCache.delete(jobId(job));
+    renderBoard();
+    void refresh({ silent: true });
+    return result;
   }
   function abandonDelivery(job) {
     return mutateJob(job, { stage: "rejected", followStatus: "已拒绝" }, () =>
@@ -2262,8 +2332,8 @@
     registerMaterialsRenderer, openMaterials, closeMaterials, fetchJobPayload,
     renderDoc, payloadText,
     sourceLabel, fmtTime, jobId, tabOf, stageIndex, gradeOf,
-    STAGE_LABELS, STAGE_ORDER, RAIL_STEPS, TABS,
-    mutateJob, decide, deliverJobs, retryJob, abandonJob, abandonDelivery,
+    STAGE_LABELS, APPLICATION_STATUS_LABELS, STAGE_ORDER, RAIL_STEPS, TABS,
+    mutateJob, decide, deliverJobs, recordApplicationOutcome, retryJob, abandonJob, abandonDelivery,
     exportDeliveryCsv, adjustCounts, renderBoard, filteredJobs, tabCounts,
     reduceMotion
   };

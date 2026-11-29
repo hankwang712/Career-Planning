@@ -1,6 +1,7 @@
 """Prompt-cache-friendly Context Compaction keeping long sessions bounded without data loss."""
 from __future__ import annotations
 
+from copy import deepcopy
 import json
 from typing import Any, Callable
 
@@ -61,6 +62,133 @@ class ContextCompactor:
         self.prefix_mutations: int = 0
         self.offloaded_tool_results: int = 0
         self.archived_transcript_ids: list[str] = []
+        self.pinned_state: dict[str, Any] = {
+            "user_constraints": [],
+            "fact_sources": [],
+            "confirmation_status": {},
+            "active_task_ids": [],
+        }
+
+    def pin_state(
+        self,
+        *,
+        user_constraints: list[str] | None = None,
+        fact_sources: list[str] | None = None,
+        confirmation_status: dict[str, Any] | str | None = None,
+        active_task_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Register critical state that must survive context compaction verbatim."""
+        if user_constraints:
+            for item in user_constraints:
+                text = str(item).strip()
+                if text and text not in self.pinned_state["user_constraints"]:
+                    self.pinned_state["user_constraints"].append(text)
+        if fact_sources:
+            for src in fact_sources:
+                text = str(src).strip()
+                if text and text not in self.pinned_state["fact_sources"]:
+                    self.pinned_state["fact_sources"].append(text)
+        if confirmation_status is not None:
+            if isinstance(confirmation_status, dict):
+                self.pinned_state["confirmation_status"].update(confirmation_status)
+            else:
+                self.pinned_state["confirmation_status"]["status"] = str(confirmation_status)
+        if active_task_ids is not None:
+            self.pinned_state["active_task_ids"] = list(
+                dict.fromkeys(str(tid).strip() for tid in active_task_ids if str(tid).strip())
+            )
+        return self.get_pinned_state()
+
+    def get_pinned_state(self) -> dict[str, Any]:
+        return deepcopy(self.pinned_state)
+
+    def set_pinned_state(self, state: dict[str, Any] | None) -> None:
+        if not isinstance(state, dict):
+            return
+        self.pinned_state = {
+            "user_constraints": list(state.get("user_constraints") or []),
+            "fact_sources": list(state.get("fact_sources") or []),
+            "confirmation_status": dict(state.get("confirmation_status") or {})
+            if isinstance(state.get("confirmation_status"), dict)
+            else ({"status": str(state.get("confirmation_status"))} if state.get("confirmation_status") else {}),
+            "active_task_ids": list(state.get("active_task_ids") or []),
+        }
+
+    @staticmethod
+    def _extract_pinned_from_messages(
+        messages: list[dict[str, Any]],
+        base_pinned: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        merged: dict[str, Any] = {
+            "user_constraints": list((base_pinned or {}).get("user_constraints") or []),
+            "fact_sources": list((base_pinned or {}).get("fact_sources") or []),
+            "confirmation_status": dict((base_pinned or {}).get("confirmation_status") or {})
+            if isinstance((base_pinned or {}).get("confirmation_status"), dict)
+            else {},
+            "active_task_ids": list((base_pinned or {}).get("active_task_ids") or []),
+        }
+        completed_tasks: set[str] = set()
+        for msg in messages:
+            if msg.get("role") != "tool":
+                continue
+            for aid in msg.get("_artifact_ids") or []:
+                if aid and str(aid) not in merged["fact_sources"]:
+                    merged["fact_sources"].append(str(aid))
+            raw_text = str(msg.get("content", ""))
+            try:
+                parsed = json.loads(raw_text)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(parsed, dict):
+                continue
+            for ref in parsed.get("artifact_refs") or []:
+                if isinstance(ref, dict) and ref.get("artifact_id"):
+                    aid = str(ref["artifact_id"])
+                    if aid not in merged["fact_sources"]:
+                        merged["fact_sources"].append(aid)
+            if parsed.get("approval_id"):
+                aid = str(parsed["approval_id"])
+                merged["confirmation_status"][aid] = parsed.get("status", "unknown")
+            data = parsed.get("data")
+            if isinstance(data, dict):
+                for key in ("source_id", "chunk_id", "evidence_artifact_id"):
+                    val = data.get(key)
+                    if val and str(val) not in merged["fact_sources"]:
+                        merged["fact_sources"].append(str(val))
+                task = data.get("task")
+                if isinstance(task, dict) and task.get("id"):
+                    tid = str(task["id"])
+                    if task.get("status") == "completed":
+                        completed_tasks.add(tid)
+                    elif tid not in merged["active_task_ids"]:
+                        merged["active_task_ids"].append(tid)
+                for tid in data.get("ready") or []:
+                    if str(tid) not in merged["active_task_ids"]:
+                        merged["active_task_ids"].append(str(tid))
+        merged["active_task_ids"] = [tid for tid in merged["active_task_ids"] if tid not in completed_tasks]
+        return merged
+
+    @staticmethod
+    def _format_pinned_block(pinned_state: dict[str, Any] | None) -> str:
+        if not pinned_state:
+            return ""
+        constraints = pinned_state.get("user_constraints") or []
+        sources = pinned_state.get("fact_sources") or []
+        confirmations = pinned_state.get("confirmation_status") or {}
+        tasks = pinned_state.get("active_task_ids") or []
+        if not (constraints or sources or confirmations or tasks):
+            return ""
+        lines = ["[PINNED_STATE]"]
+        if constraints:
+            lines.append("user_constraints: " + " | ".join(str(c) for c in constraints))
+        if sources:
+            lines.append("fact_sources: " + ", ".join(str(s) for s in sources))
+        if confirmations:
+            lines.append("confirmation_status: " + json.dumps(confirmations, ensure_ascii=False, sort_keys=True))
+        if tasks:
+            lines.append("active_task_ids: " + ", ".join(str(t) for t in tasks))
+        lines.append("[/PINNED_STATE]")
+        return "\n".join(lines)
 
     def prepare_tool_message(
         self,
@@ -116,7 +244,12 @@ class ContextCompactor:
         }
 
     @staticmethod
-    def _default_summarize(messages: list[dict[str, Any]], focus: str = "") -> str:
+    def _default_summarize(
+        messages: list[dict[str, Any]],
+        focus: str = "",
+        *,
+        pinned_state: dict[str, Any] | None = None,
+    ) -> str:
         bullets: list[str] = []
         for msg in messages:
             role = msg.get("role", "")
@@ -138,7 +271,13 @@ class ContextCompactor:
                 if text and not text.startswith("<harness-reminder>"):
                     bullets.append(f"- {role}: {text[:160]}")
         header = f"上下文已压缩（保留重点：{focus}）" if focus else "上下文已压缩，历史摘要如下："
-        return header + "\n" + "\n".join(bullets[-12:])
+        pinned_block = ContextCompactor._format_pinned_block(pinned_state)
+        parts = [header]
+        if pinned_block:
+            parts.append(pinned_block)
+        if bullets:
+            parts.append("\n".join(bullets[-12:]))
+        return "\n".join(parts)
 
     def micro_compact(self, messages: list[dict[str, Any]], current_turn: int) -> int:
         """Replace tool outputs older than `keep_recent_turns` with short markers (non-cached mode)."""
@@ -164,13 +303,21 @@ class ContextCompactor:
         """Archive full transcript to disk first, then replace history with a single stable summary."""
         system_msgs = [msg for msg in messages if msg.get("role") == "system"]
         history_msgs = [msg for msg in messages if msg.get("role") != "system"]
+        merged_pinned = self._extract_pinned_from_messages(history_msgs, self.pinned_state)
+        self.pinned_state = deepcopy(merged_pinned)
         ref = self.artifacts.save(
             "transcript",
-            {"reason": reason, "focus": focus, "messages": history_msgs},
+            {"reason": reason, "focus": focus, "pinned_state": merged_pinned, "messages": history_msgs},
             summary=f"Archived transcript ({len(history_msgs)} msgs, reason={reason})",
         )
         self.archived_transcript_ids.append(ref.artifact_id)
-        summary_text = self.summarizer(history_msgs, focus)
+        if self.summarizer == self._default_summarize:
+            summary_text = self._default_summarize(history_msgs, focus, pinned_state=merged_pinned)
+        else:
+            summary_text = self.summarizer(history_msgs, focus)
+            pinned_block = self._format_pinned_block(merged_pinned)
+            if pinned_block and "[PINNED_STATE]" not in summary_text:
+                summary_text = pinned_block + "\n" + summary_text
         # Keep system messages + compacted summary + last 2 non-system messages for continuity
         tail = history_msgs[-2:] if len(history_msgs) > 2 else []
         compacted = [
@@ -180,6 +327,7 @@ class ContextCompactor:
                 "content": (
                     f"<compacted-history archive_artifact=\"{ref.artifact_id}\">\n"
                     f"{summary_text}\n"
+                    f"(Full transcript persisted in artifact: {ref.artifact_id})\n"
                     "</compacted-history>"
                 ),
             },
@@ -192,6 +340,7 @@ class ContextCompactor:
             "archive_artifact_id": ref.artifact_id,
             "remaining_messages": len(messages),
             "estimated_tokens": estimate_message_tokens(messages),
+            "pinned_state": merged_pinned,
         }
 
     def enforce(self, messages: list[dict[str, Any]], current_turn: int) -> dict[str, Any]:

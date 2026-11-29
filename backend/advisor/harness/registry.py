@@ -36,6 +36,7 @@ class ToolSpec:
     when_to_use: str = ""
     when_not_to_use: str = ""
     allowed_in_subagent: bool = True
+    rule_version: str | None = None
     json_schema: dict[str, Any] = field(default_factory=dict)
 
     def schema_for_llm(self) -> dict[str, Any]:
@@ -94,10 +95,19 @@ class WorkspaceFence:
 class ToolRegistry:
     """Central toolbox: adding tools never modifies the core agent loop."""
 
-    def __init__(self, *, fence: WorkspaceFence | None = None):
+    def __init__(
+        self,
+        *,
+        fence: WorkspaceFence | None = None,
+        input_version: str = "v1",
+        rule_version: str = "v1",
+    ):
         self.fence = fence or WorkspaceFence()
+        self.input_version = input_version
+        self.rule_version = rule_version
         self._tools: dict[str, ToolSpec] = {}
         self._idempotency_cache: dict[str, Observation] = {}
+        self._idempotency_meta: dict[str, dict[str, str]] = {}
 
     def register(self, spec: ToolSpec) -> None:
         if spec.name in self._tools:
@@ -118,16 +128,125 @@ class ToolRegistry:
     def clone_for_subagent(self, *, exclude: set[str] | None = None) -> ToolRegistry:
         """Create an isolated subagent toolbox stripping disallowed tools (e.g. spawn_subagent)."""
         blocked = set(exclude or set())
-        child = ToolRegistry(fence=self.fence)
+        child = ToolRegistry(
+            fence=self.fence,
+            input_version=self.input_version,
+            rule_version=self.rule_version,
+        )
         for name, spec in self._tools.items():
             if name in blocked or not spec.allowed_in_subagent:
                 continue
             child.register(spec)
         return child
 
-    def _cache_key(self, name: str, args: dict[str, Any]) -> str:
-        raw = json.dumps({"name": name, "args": args}, ensure_ascii=False, sort_keys=True)
+    def _resolve_versions(
+        self,
+        name: str,
+        args: dict[str, Any],
+        *,
+        input_version: str | None = None,
+        rule_version: str | None = None,
+    ) -> tuple[str, str]:
+        spec = self._tools.get(name)
+        iv = str(input_version if input_version is not None else (args.get("input_version") or self.input_version))
+        rv = str(
+            rule_version
+            if rule_version is not None
+            else (spec.rule_version if (spec is not None and spec.rule_version is not None) else self.rule_version)
+        )
+        return iv, rv
+
+    def _cache_key(
+        self,
+        name: str,
+        args: dict[str, Any],
+        *,
+        input_version: str | None = None,
+        rule_version: str | None = None,
+    ) -> str:
+        iv, rv = self._resolve_versions(name, args, input_version=input_version, rule_version=rule_version)
+        args_hash = hashlib.sha256(
+            json.dumps(args, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest()
+        raw = json.dumps(
+            {
+                "owner": self.fence.owner,
+                "tool_name": name,
+                "args_hash": args_hash,
+                "input_version": iv,
+                "rule_version": rv,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+        )
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    def invalidate_cache(
+        self,
+        *,
+        owner: str | None = None,
+        tool_name: str | None = None,
+        input_version: str | None = None,
+        rule_version: str | None = None,
+    ) -> int:
+        """Invalidate cached idempotent results matching the given scope filters (all if omitted)."""
+        if owner is None and tool_name is None and input_version is None and rule_version is None:
+            removed = len(self._idempotency_cache)
+            self._idempotency_cache.clear()
+            self._idempotency_meta.clear()
+            return removed
+        to_delete: list[str] = []
+        for key in list(self._idempotency_cache):
+            meta = self._idempotency_meta.get(key, {"owner": self.fence.owner})
+            if owner is not None and meta.get("owner") != owner:
+                continue
+            if tool_name is not None and meta.get("tool_name") != tool_name:
+                continue
+            if input_version is not None and meta.get("input_version") != input_version:
+                continue
+            if rule_version is not None and meta.get("rule_version") != rule_version:
+                continue
+            to_delete.append(key)
+        for key in to_delete:
+            self._idempotency_cache.pop(key, None)
+            self._idempotency_meta.pop(key, None)
+        return len(to_delete)
+
+    def export_cache(self) -> dict[str, Any]:
+        """Serialize owner-scoped idempotency records for durable checkpoint persistence."""
+        exported: dict[str, Any] = {}
+        for key, obs in self._idempotency_cache.items():
+            meta = dict(self._idempotency_meta.get(key, {"owner": self.fence.owner}))
+            if meta.get("owner", self.fence.owner) != self.fence.owner:
+                continue
+            exported[key] = {
+                "meta": meta,
+                "observation": obs.model_dump(mode="json"),
+            }
+        return exported
+
+    def import_cache(self, data: dict[str, Any] | None) -> int:
+        """Restore idempotency records strictly scoped to this registry's fence.owner."""
+        if not isinstance(data, dict):
+            return 0
+        imported = 0
+        for key, entry in data.items():
+            if not isinstance(entry, dict):
+                continue
+            meta = entry.get("meta") if isinstance(entry.get("meta"), dict) else {}
+            if meta.get("owner") != self.fence.owner:
+                continue
+            obs_payload = entry.get("observation")
+            if not isinstance(obs_payload, dict):
+                continue
+            try:
+                obs = Observation.model_validate(obs_payload)
+            except ValidationError:
+                continue
+            self._idempotency_cache[str(key)] = obs
+            self._idempotency_meta[str(key)] = {str(k): str(v) for k, v in meta.items()}
+            imported += 1
+        return imported
 
     def execute(self, name: str, arguments: dict[str, Any] | None = None) -> Observation:
         spec = self._tools.get(name)
@@ -195,7 +314,14 @@ class ToolRegistry:
             )
 
         if cache_key and obs.ok and obs.status == "ok":
+            iv, rv = self._resolve_versions(name, call_args)
             self._idempotency_cache[cache_key] = obs.model_copy(deep=True)
+            self._idempotency_meta[cache_key] = {
+                "owner": self.fence.owner,
+                "tool_name": name,
+                "input_version": iv,
+                "rule_version": rv,
+            }
         return obs
 
     async def aexecute(self, name: str, arguments: dict[str, Any] | None = None) -> Observation:
@@ -267,5 +393,12 @@ class ToolRegistry:
             )
 
         if cache_key and obs.ok and obs.status == "ok":
+            iv, rv = self._resolve_versions(name, call_args)
             self._idempotency_cache[cache_key] = obs.model_copy(deep=True)
+            self._idempotency_meta[cache_key] = {
+                "owner": self.fence.owner,
+                "tool_name": name,
+                "input_version": iv,
+                "rule_version": rv,
+            }
         return obs

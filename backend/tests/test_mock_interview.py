@@ -140,3 +140,288 @@ def test_growth_task_is_preserved_and_repractice_carries_unverified_evidence(mak
     retry = account.post(answer_path + "/retry").get_json()
     assert retry["retry_of"]["practice_evidence"] == payload["evidence"]
     assert retry["retry_of"]["evidence_status"] == "self_reported"
+
+
+def test_structured_findings_verbatim_quote_check_and_evidence_first(make_account, monkeypatch):
+    account = make_account("findings-user")
+    monkeypatch.setattr(llm_env, "chat_runtime", lambda: ("https://model.example", "mock-key", "mock-model"))
+
+    def fake_chat(*args, system_prompt, **kwargs):
+        data = json.loads(args[3][0]["content"])
+        if "多卡" in data["answer"]:
+            return {
+                "scores": dict.fromkeys(mock_interview.DIMENSIONS, 58),
+                "summary": "明确表示尚无多卡训练经历",
+                "evidence": [
+                    {"quote": "我还没做过多卡分布式训练", "note": "明确说明未实践"},
+                    {"quote": "我在集群上跑过 64 卡", "note": "模型幻觉引文"},
+                ],
+                "findings": [{
+                    "requirement": "分布式训练",
+                    "capability_status": "confirmed_gap",
+                    "reason": "候选人明确表示尚未实践多卡分布式训练",
+                    "uncertainties": ["尚不清楚是否了解单机多进程通信原理"],
+                }],
+                "followup": "",
+            }
+        return {
+            "scores": dict.fromkeys(mock_interview.DIMENSIONS, 66),
+            "summary": "提到了项目但未展开细节",
+            "evidence": [{"quote": "我做过清洗脚本", "note": "提到过脚本"}],
+            "findings": [{
+                "requirement": "数据清洗与验证",
+                "capability_status": "evidence_missing",
+                "reason": "回答较简略，可能已有代码但未展开说明",
+                "uncertainties": ["未说明数据规模和异常校验逻辑"],
+            }],
+            "followup": "",
+        }
+
+    monkeypatch.setattr(mock_interview, "call_structured_chat", fake_chat)
+    session = account.post(mock_interview.API, json={
+        "role": "算法工程师",
+        "questions": ["请介绍你的数据清洗项目", "请介绍你的分布式训练经验"],
+    }).get_json()
+    q1, q2 = session["questions"][0]["id"], session["questions"][1]["id"]
+
+    # Q1: evidence_missing -> supplement original evidence first
+    s1 = account.post(f"{mock_interview.API}/{session['id']}/answers/{q1}", json={
+        "text": "我做过清洗脚本，处理过表格。",
+    }).get_json()
+    ev1 = s1["answers"][q1]["evaluation"]
+    assert ev1["quote_verifiable"] is True
+    assert ev1["unverifiable_quotes"] == []
+    assert ev1["capability_status"] == "evidence_missing"
+    assert ev1["findings"][0]["action_mode"] == "supplement_evidence"
+    assert "补充原始证据" in ev1["recommended_action"]
+    assert "未说明数据规模和异常校验逻辑" in ev1["uncertainties"]
+
+    # Q2: confirmed_gap + hallucinated quote -> quote_verifiable=False, rejected from verified evidence
+    s2 = account.post(f"{mock_interview.API}/{session['id']}/answers/{q2}", json={
+        "text": "我还没做过多卡分布式训练，只在单卡跑过。",
+    }).get_json()
+    ev2 = s2["answers"][q2]["evaluation"]
+    assert ev2["capability_status"] == "confirmed_gap"
+    assert ev2["findings"][0]["action_mode"] == "practice_task"
+    assert ev2["quote_verifiable"] is False
+    assert [e["quote"] for e in ev2["evidence"]] == ["我还没做过多卡分布式训练"]
+    assert len(ev2["unverifiable_quotes"]) == 1
+    assert ev2["unverifiable_quotes"][0]["quote"] == "我在集群上跑过 64 卡"
+    assert ev2["unverifiable_quotes"][0]["verifiable"] is False
+
+
+def test_artifact_verification_return_for_revision_writeback_and_isolation(make_account, monkeypatch):
+    from services import career
+    from services.report.tracker import _build_career_report_tracker
+    from services.user_state import _load_user_state
+
+    account = make_account("verify-owner")
+    outsider = make_account("verify-outsider")
+    recorded = []
+
+    def fake_record(owner, **kwargs):
+        recorded.append((owner, kwargs))
+
+    monkeypatch.setattr(career, "record_career_evidence", fake_record, raising=False)
+
+    session = account.post(mock_interview.API, json={
+        "role": "AI 工程师", "questions": ["请解释 PyTorch DDP 梯度同步"],
+    }).get_json()
+    qid = session["current"]
+    base = f"{mock_interview.API}/{session['id']}/answers/{qid}"
+    account.post(base, json={"text": "我还没做过 DDP 实践"})
+
+    # Create growth task (idempotent on repeated POST)
+    growth_payload = {
+        "title": "完成 PyTorch DDP 最小训练实验",
+        "requirement": "分布式训练",
+        "capability_status": "confirmed_gap",
+        "deliverable": "训练脚本与运行日志",
+        "acceptance_criteria": "提供真实运行记录并解释梯度同步机制",
+        "hours": 3,
+        "weekly_hours": 4,
+    }
+    first = account.post(base + "/growth", json=growth_payload).get_json()
+    second = account.post(base + "/growth", json=growth_payload).get_json()
+    assert len(first["growth_tasks"]) == len(second["growth_tasks"]) == 1
+    task_id = first["growth_tasks"][qid]["id"]
+
+    # Cross-user isolation on verify endpoint
+    assert outsider.post(base + "/growth/verify", json={"action": "verify", "artifact_text": "详细日志与脚本"}).status_code == 404
+
+    # Marking task done in tracker does NOT verify evidence
+    assert account.post("/api/career-report/tracker/item", json={
+        "item_type": "plan", "item_id": task_id, "status": "done",
+    }).status_code == 200
+    after_done = account.get(f"{mock_interview.API}/{session['id']}").get_json()["growth_tasks"][qid]
+    assert after_done["status"] == "done"
+    assert after_done["evidence_status"] == "missing"
+
+    # Insufficient artifact -> returned_for_revision with feedback, cannot write back
+    weak = account.post(base + "/growth/verify", json={
+        "action": "verify", "artifact_text": "已完成", "write_back": True,
+    }).get_json()
+    assert weak["verification"]["evidence_status"] == "returned_for_revision"
+    assert weak["verification"]["feedback"]
+    assert weak["verification"]["evidence_written_back"] is False
+    assert recorded == []
+    assert account.post(base + "/growth/verify", json={"action": "write_back", "write_back": True}).status_code == 400
+
+    # Explicit return action also marks returned_for_revision
+    ret = account.post(base + "/growth/verify", json={
+        "action": "return", "feedback": "缺少梯度同步日志",
+    }).get_json()
+    assert ret["verification"]["evidence_status"] == "returned_for_revision"
+    assert ret["verification"]["feedback"] == "缺少梯度同步日志"
+
+    # Substantive deliverable passes verification without overwriting task completion semantics
+    verified = account.post(base + "/growth/verify", json={
+        "action": "verify",
+        "artifact_text": "运行 2 进程 gloo DDP 实验，记录 all-reduce 梯度同步耗时与 loss 收敛日志。",
+        "artifact_ref": "https://github.com/example/ddp-min",
+    }).get_json()
+    assert verified["verification"]["evidence_status"] == "artifact_verified"
+    assert verified["verification"]["evidence_written_back"] is False
+    assert recorded == []
+
+    # Explicit user confirmation writes back to career evidence
+    written = account.post(base + "/growth/verify", json={
+        "action": "write_back", "write_back": True,
+    }).get_json()
+    assert written["verification"]["evidence_written_back"] is True
+    assert len(recorded) == 1
+    assert recorded[0][0] == account.email
+    assert recorded[0][1]["source_type"] == "growth_task"
+    assert recorded[0][1]["source_id"] == task_id
+    assert recorded[0][1]["verification_status"] == "artifact_verified"
+    assert recorded[0][1]["requirement"] == "分布式训练"
+
+    # Tracker preserves all verification fields across report rebuilds
+    tracker = _load_user_state(account.email)["career_report"]["tracker"]
+    rebuilt = _build_career_report_tracker({"meta": {"report_id": "rebuilt-report"}}, tracker)
+    preserved = next(item for item in rebuilt["plan_items"] if item["id"] == task_id)
+    assert preserved["requirement"] == "分布式训练"
+    assert preserved["capability_status"] == "confirmed_gap"
+    assert preserved["evidence_status"] == "artifact_verified"
+    assert preserved["artifact_ref"] == "https://github.com/example/ddp-min"
+    assert preserved["evidence_written_back"] is True
+
+
+def test_repractice_before_after_evidence_diff_and_uncertainties(make_account, monkeypatch):
+    account = make_account("repractice-diff")
+    monkeypatch.setattr(llm_env, "chat_runtime", lambda: ("https://model.example", "mock-key", "mock-model"))
+
+    def fake_chat(*args, system_prompt, **kwargs):
+        data = json.loads(args[3][0]["content"])
+        if "all-reduce" in data["answer"]:
+            return {
+                "scores": dict.fromkeys(mock_interview.DIMENSIONS, 84),
+                "summary": "结合实验日志说明了梯度同步机制",
+                "evidence": [{"quote": "我运行了 DDP 实验并用 all-reduce 观察梯度同步", "note": "新增实验依据"}],
+                "findings": [{
+                    "requirement": "分布式训练",
+                    "capability_status": "partial",
+                    "reason": "已完成单机多进程实验，仍缺多机多卡经验",
+                    "uncertainties": ["尚未验证多机 NCCL 通信调优"],
+                }],
+                "followup": "",
+            }
+        return {
+            "scores": dict.fromkeys(mock_interview.DIMENSIONS, 55),
+            "summary": "缺少实际动手记录",
+            "evidence": [{"quote": "我只看过文档", "note": "仅概念了解"}],
+            "findings": [{
+                "requirement": "分布式训练",
+                "capability_status": "confirmed_gap",
+                "reason": "尚未有实际分布式训练记录",
+                "uncertainties": ["缺少动手实验记录"],
+            }],
+            "followup": "",
+        }
+
+    monkeypatch.setattr(mock_interview, "call_structured_chat", fake_chat)
+    s1 = account.post(mock_interview.API, json={"role": "算法工程师", "questions": ["请解释 DDP 梯度同步"]}).get_json()
+    q1 = s1["current"]
+    base = f"{mock_interview.API}/{s1['id']}/answers/{q1}"
+    account.post(base, json={"text": "我只看过文档"})
+    account.post(base + "/growth", json={
+        "title": "DDP 最小实验", "requirement": "分布式训练", "capability_status": "confirmed_gap",
+        "deliverable": "脚本和日志", "acceptance_criteria": "解释梯度同步", "hours": 2, "weekly_hours": 4,
+    })
+    account.post(base + "/growth/verify", json={
+        "action": "verify", "artifact_text": "运行 2 进程 DDP 实验，记录 all-reduce 同步耗时和 loss 日志。",
+    })
+
+    retry = account.post(base + "/retry").get_json()
+    assert retry["retry_of"]["capability_status"] == "confirmed_gap"
+    assert retry["retry_of"]["evidence_status"] == "artifact_verified"
+    assert retry["retry_of"]["verified_quotes"] == ["我只看过文档"]
+
+    rq = retry["current"]
+    done = account.post(f"{mock_interview.API}/{retry['id']}/answers/{rq}", json={
+        "text": "我运行了 DDP 实验并用 all-reduce 观察梯度同步，单机两进程收敛正常。",
+    }).get_json()
+    diff = done["answers"][rq]["evaluation"]["before_after_diff"]
+    assert done["before_after_diff"] == diff
+    assert diff["previous_capability_status"] == "confirmed_gap"
+    assert diff["current_capability_status"] == "partial"
+    assert diff["previous_evidence"] == ["我只看过文档"]
+    assert diff["added_evidence"] == ["我运行了 DDP 实验并用 all-reduce 观察梯度同步"]
+    assert diff["practice_artifact_status"] == "artifact_verified"
+    assert "尚未验证多机 NCCL 通信调优" in diff["remaining_uncertainties"]
+
+
+def test_resume_propose_from_evidence_diff_and_version_history(make_account):
+    from services.career import record_career_evidence, withdraw_career_evidence
+
+    owner = make_account("resume-bridge-owner")
+    outsider = make_account("resume-bridge-outsider")
+    draft = owner.post("/api/resume-editor/drafts", json={
+        "title": "算法实习简历",
+        "contact": {"name": "林晓"},
+        "sections": [{"title": "项目经历", "content": "数据清洗工具 | 开发者 | 2025\n- 实现脚本自动化清洗"}],
+    }).get_json()
+    draft_id = draft["id"]
+    evidence = record_career_evidence(
+        owner.email, source_type="growth_task", source_id="interview-1",
+        quote="完成 PyTorch DDP 最小训练实验并记录梯度同步日志", requirement="分布式训练",
+        verification_status="artifact_verified",
+    )
+    payload = {"draft_id": draft_id, "source_id": "interview-1", "target_section": "项目经历"}
+
+    assert outsider.post("/api/resume-editor/propose-from-evidence", json=payload).status_code == 404
+    assert outsider.get(f"/api/resume-editor/drafts/{draft_id}/history").status_code == 404
+    assert owner.post("/api/resume-editor/propose-from-evidence", json={
+        **payload, "source_id": "fabricated", "evidence_text": "完成 DDP 实验",
+    }).status_code == 404
+
+    proposal = owner.post("/api/resume-editor/propose-from-evidence", json=payload)
+    assert proposal.status_code == 200
+    diff = proposal.get_json()
+    assert diff["requires_confirmation"] is True
+    assert diff["changes"][0]["section"] == "项目经历"
+    assert any("PyTorch DDP" in line for line in diff["changes"][0]["added_lines"])
+    assert diff["evidence_source"]["requirement"] == "分布式训练"
+    # Saved draft is unchanged before confirmation
+    unchanged = owner.get(f"/api/resume-editor/drafts/{draft_id}").get_json()
+    assert unchanged["revision"] == 1
+    assert "PyTorch DDP" not in unchanged["document"]["sections"][0]["content"]
+
+    # Explicit save updates draft and preserves previous version snapshot in history
+    confirmation = {**payload, "revision": diff["revision"], "evidence_id": evidence["id"]}
+    saved = owner.post("/api/resume-editor/propose-from-evidence", json=confirmation)
+    assert saved.status_code == 200
+    assert saved.get_json()["revision"] == 2
+    history = owner.get(f"/api/resume-editor/drafts/{draft_id}/history").get_json()
+    assert history["revision"] == 2
+    assert len(history["revision_history"]) == 1
+    assert history["revision_history"][0]["revision"] == 1
+    assert "PyTorch DDP" not in history["revision_history"][0]["document"]["sections"][0]["content"]
+    # Also accessible via ?include_history=1 without breaking default GET shape
+    with_hist = owner.get(f"/api/resume-editor/drafts/{draft_id}?include_history=1").get_json()
+    assert len(with_hist["revision_history"]) == 1
+    assert owner.post("/api/resume-editor/propose-from-evidence", json=confirmation).status_code == 409
+    withdraw_career_evidence(owner.email, evidence["id"], status="expired")
+    assert owner.post("/api/resume-editor/propose-from-evidence", json={
+        **confirmation, "revision": 2,
+    }).status_code == 404

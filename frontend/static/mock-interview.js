@@ -7,6 +7,21 @@
   const serverAsr = app.dataset.serverAsr === "1";
   const views = { setup: byId("miSetup"), room: byId("miRoom"), report: byId("miReport"), history: byId("miHistory") };
   const titles = { setup: "AI 模拟面试", room: "模拟面试间", report: "面试复盘", history: "练习记录" };
+  const CAPABILITY_LABELS = {
+    supported: "已有证据支持",
+    partial: "部分支持",
+    evidence_missing: "待补原始证据",
+    confirmed_gap: "已确认差距",
+    unknown: "暂无法判断",
+  };
+  const EVIDENCE_LABELS = {
+    missing: "未提交成果",
+    self_reported: "本人自述",
+    artifact_submitted: "已提交待核验",
+    artifact_verified: "成果已核验",
+    returned_for_revision: "已退回补充",
+    verification_failed: "核验未通过",
+  };
   const tabs = [...app.querySelectorAll("[data-view]")];
   const field = byId("miAnswer");
   const answerForm = byId("miAnswerForm");
@@ -60,14 +75,14 @@
     node.hidden = !message;
   }
 
-  async function request(path = "", method = "GET", data) {
+  async function request(path = "", method = "GET", data, base = api) {
     const headers = method === "GET" ? {} : await window.CareerAuth.headers();
     let body = data;
     if (data && !(data instanceof FormData)) {
       headers["Content-Type"] = "application/json";
       body = JSON.stringify(data);
     }
-    const response = await fetch(api + path, { method, headers, body, cache: "no-store" });
+    const response = await fetch(base + path, { method, headers, body, cache: "no-store" });
     if (response.status === 204) return null;
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.message || "请求失败，请重试。");
@@ -495,6 +510,12 @@
     panel.append(actions);
   }
 
+  function statusBadge(label, status) {
+    const node = el("span", label, "mi-status-badge");
+    node.dataset.status = status || "unknown";
+    return node;
+  }
+
   function appendEvaluation(panel, result, media) {
     if (!result) {
       panel.append(el("p", "尚无评分，补全或校正作答文本后可重新评分。", "mi-muted"));
@@ -507,6 +528,27 @@
       grid.append(item);
     }
     panel.append(grid, el("p", result.summary));
+    if (Array.isArray(result.findings) && result.findings.length) {
+      const findingsBox = el("div", undefined, "mi-findings");
+      for (const finding of result.findings) {
+        const row = el("div", undefined, "mi-finding-row");
+        const head = el("div", undefined, "mi-finding-head");
+        head.append(
+          statusBadge(CAPABILITY_LABELS[finding.capability_status] || finding.capability_status, finding.capability_status),
+          el("strong", finding.requirement || "岗位要求"),
+        );
+        row.append(head);
+        if (finding.reason) row.append(el("p", finding.reason));
+        if (finding.recommended_action) row.append(el("p", finding.recommended_action, "mi-muted"));
+        findingsBox.append(row);
+      }
+      panel.append(findingsBox);
+    }
+    if (Array.isArray(result.uncertainties) && result.uncertainties.length) {
+      const uList = el("ul", undefined, "mi-uncertainties");
+      uList.append(...result.uncertainties.map((text) => el("li", text)));
+      panel.append(el("h4", "待确认疑点"), uList);
+    }
     if (result.evidence.length) {
       const evidence = el("ul");
       for (const entry of result.evidence) {
@@ -520,7 +562,15 @@
         item.append(`“${entry.quote}”${entry.note ? " · " + entry.note : ""}`);
         evidence.append(item);
       }
-      panel.append(el("h4", "回答证据"), evidence);
+      panel.append(el("h4", "原文依据"), evidence);
+    }
+    if (result.quote_verifiable === false && Array.isArray(result.unverifiable_quotes) && result.unverifiable_quotes.length) {
+      const warn = el("div", undefined, "mi-unverifiable");
+      warn.append(el("strong", "不可验证引文（未保存为事实）"));
+      const uqList = el("ul");
+      uqList.append(...result.unverifiable_quotes.map((entry) => el("li", `“${entry.quote}”`)));
+      warn.append(uqList);
+      panel.append(warn);
     }
     if (result.suggestions.length) {
       const list = el("ul");
@@ -535,45 +585,144 @@
     }
   }
 
+  function appendResumeProposal(details, task) {
+    const editor = "/api/resume-editor";
+    const proposal = el("div", undefined, "mi-growth");
+    const open = button("用这项证据更新简历", () => perform("正在读取简历草稿…", async () => {
+      const { drafts } = await request("/drafts", "GET", undefined, editor);
+      proposal.replaceChildren();
+      if (!drafts.length) {
+        const link = el("a", "先在简历工坊创建草稿", "mi-link");
+        link.href = "/user-center/resumes";
+        proposal.append(link);
+        return;
+      }
+      const label = el("label", "选择简历");
+      const select = el("select");
+      for (const draft of drafts) {
+        const option = el("option", draft.title);
+        option.value = draft.id;
+        select.append(option);
+      }
+      label.append(select);
+      const diff = el("div");
+      select.onchange = () => diff.replaceChildren();
+      const preview = button("预览修改", () => perform("正在准备简历修改预览…", async () => {
+        const payload = { draft_id: select.value, source_id: task.id };
+        diff.replaceChildren();
+        const data = await request("/propose-from-evidence", "POST", payload, editor);
+        const change = data.changes[0];
+        if (select.value !== payload.draft_id) return;
+        if (!change.added_lines.length) {
+          diff.append(el("p", "这份简历已包含该证据。"));
+          return;
+        }
+        diff.append(el("h4", change.section));
+        const before = el("details");
+        before.append(el("summary", "查看原文"), el("p", change.before || "原简历没有这一节。", "mi-pre"));
+        diff.append(before);
+        for (const line of change.added_lines) diff.append(el("p", "+ " + line.replace(/^- /, ""), "mi-pre"));
+        diff.append(button("确认保存新版本", () => perform("正在保存简历新版本…", async () => {
+          const saved = await request("/propose-from-evidence", "POST", {
+            ...payload, revision: data.revision, evidence_id: data.evidence_source.evidence_id,
+          }, editor);
+          diff.replaceChildren(el("p", `已保存为第 ${saved.revision} 版。`));
+        }), "mi-button mi-primary"));
+      }));
+      proposal.append(label, preview, diff);
+    }));
+    details.append(open, proposal);
+  }
+
   function appendGrowth(panel, question, answer) {
     const task = interview.growth_tasks?.[question.id];
+    const evalCap = answer.evaluation?.capability_status || "evidence_missing";
+    const evalReq = answer.evaluation?.requirement || question.category || "";
     const details = el("details");
     details.open = Boolean(task);
     details.className = "mi-growth";
-    details.append(el("summary", task ? "继续本周成长任务" : "把这道题加入成长规划"));
+    details.append(el("summary", task ? "成长任务与成果核验" : "加入成长计划"));
+    if (task) {
+      const statusRow = el("div", undefined, "mi-finding-head");
+      statusRow.append(
+        statusBadge(CAPABILITY_LABELS[task.capability_status] || task.capability_status || "待补原始证据", task.capability_status),
+        statusBadge(EVIDENCE_LABELS[task.evidence_status] || task.evidence_status || "未提交成果", task.evidence_status),
+      );
+      if (task.evidence_written_back) statusRow.append(statusBadge("已写回职业证据", "artifact_verified"));
+      details.append(statusRow);
+      if (task.verification_feedback) {
+        details.append(el("p", task.verification_feedback, task.evidence_status === "returned_for_revision" ? "mi-feedback-warn" : "mi-muted"));
+      }
+    }
     const fields = {};
+    const defaultTitle = task?.title || (
+      evalCap === "confirmed_gap"
+        ? (answer.evaluation?.suggestions?.[0] || `定向练习并重答：${question.text}`)
+        : `补充原始证据并重答：${question.text}`
+    );
     const values = {
-      title: ["任务", task?.title || answer.evaluation?.suggestions?.[0] || `核对经历并重答：${question.text}`],
-      deliverable: ["交付物", task?.deliverable || "一份相关的真实经历说明或练习记录，以及重新作答录音或文本"],
-      acceptance_criteria: ["验收标准", task?.acceptance_criteria || "对照题目说明自己的操作、依据和结果，引用真实材料并解释尚未解决的问题"],
-      hours: ["本任务预计小时", task?.hours || 1],
-      weekly_hours: ["每周面试练习预算（小时）", interview.weekly_hours || 4],
-      evidence: ["成果说明或链接（本人提供，待核对）", task?.evidence || ""]
+      title: ["任务", defaultTitle],
+      requirement: ["对应岗位要求", task?.requirement || evalReq],
+      deliverable: ["交付物", task?.deliverable || (evalCap === "confirmed_gap" ? "小规模练习代码/运行日志与复练回答" : "已有项目代码/文档证据与复练回答")],
+      acceptance_criteria: ["验收标准", task?.acceptance_criteria || "对照题目说明真实操作、依据和结果，记录未解决的问题"],
+      hours: ["预计小时", task?.hours || 1],
+      weekly_hours: ["每周预算（小时）", interview.weekly_hours || 4],
+      artifact_ref: ["成果链接或路径", task?.artifact_ref || ""],
+      evidence: ["成果说明", task?.artifact_text || task?.evidence || ""],
     };
     for (const [key, [label, value]] of Object.entries(values)) {
       const wrapper = el("label", label);
       const numeric = key === "hours" || key === "weekly_hours";
-      const input = el(numeric ? "input" : "textarea");
+      const singleLine = numeric || key === "requirement" || key === "artifact_ref";
+      const input = el(singleLine ? "input" : "textarea");
       input.value = value;
       if (numeric) { input.type = "number"; input.min = "0.25"; input.max = "168"; input.step = "0.25"; }
+      else if (singleLine) { input.type = "text"; input.maxLength = key === "artifact_ref" ? 1000 : 200; }
       else { input.rows = key === "evidence" ? 3 : 2; input.maxLength = key === "evidence" ? 4000 : key === "title" ? 200 : 1000; }
       wrapper.append(input);
       details.append(wrapper);
       fields[key] = input;
     }
     if (task) {
-      details.append(el("p", `${task.phase} · ${task.schedule_reason}`, "mi-muted"));
-      const link = el("a", "在成长规划中查看任务", "mi-link");
+      details.append(el("p", `${task.phase || ""} · ${task.schedule_reason || ""}`.replace(/^ · | · $/g, ""), "mi-muted"));
+      const link = el("a", "在成长规划中查看", "mi-link");
       link.href = "/user-center#plan-workspace";
       details.append(link);
     }
-    details.append(button("保存任务与成果", () => perform("正在保存成长任务…", async () => {
+    const actions = el("div", undefined, "mi-actions");
+    actions.append(button("保存任务", () => perform("正在保存成长任务…", async () => {
       const payload = Object.fromEntries(Object.entries(fields).map(([key, input]) => [key, input.value]));
+      payload.capability_status = task?.capability_status || evalCap;
       acceptInterview(await request(`/${interview.id}/answers/${question.id}/growth`, "POST", payload));
-    })));
-    if (task?.evidence) {
-      details.append(button("带着成果重练同一题", () => reportAction(interview.id, question.id, "/retry", "正在准备复练…", "POST")));
+    }), "mi-button mi-primary"));
+    if (task) {
+      actions.append(button("核对后确认成果", () => perform("正在保存验收结果…", async () => {
+        acceptInterview(await request(`/${interview.id}/answers/${question.id}/growth/verify`, "POST", {
+          action: "verify",
+          artifact_text: fields.evidence.value,
+          artifact_ref: fields.artifact_ref.value,
+        }));
+      })));
+      actions.append(button("退回补充", () => perform("正在退回补充…", async () => {
+        acceptInterview(await request(`/${interview.id}/answers/${question.id}/growth/verify`, "POST", {
+          action: "return",
+          feedback: "请对照验收标准补充可核对的交付物细节。",
+        }));
+      }), "mi-link mi-danger"));
+      if (task.evidence_status === "artifact_verified" && !task.evidence_written_back) {
+        actions.append(button("写回职业证据", () => perform("正在写回职业证据…", async () => {
+          acceptInterview(await request(`/${interview.id}/answers/${question.id}/growth/verify`, "POST", {
+            action: "write_back",
+            write_back: true,
+          }));
+        }), "mi-button mi-primary"));
+      }
+      if (task.evidence || task.artifact_ref) {
+        actions.append(button("复练原题", () => reportAction(interview.id, question.id, "/retry", "正在准备复练…", "POST")));
+      }
     }
+    details.append(actions);
+    if (task?.evidence_status === "artifact_verified" && task.evidence_written_back) appendResumeProposal(details, task);
     panel.append(details);
   }
 
@@ -653,14 +802,35 @@
     const cards = el("div", undefined, "mi-report-answers");
     if (interview.retry_of) {
       const previous = interview.retry_of;
+      const diff = interview.before_after_diff || Object.values(interview.answers)[0]?.evaluation?.before_after_diff;
       const comparison = el("section", undefined, "mi-card mi-review");
-      comparison.append(el("h3", "重练对比"));
-      const before = previous.score === null ? "待评分" : `${previous.score} 分`;
-      comparison.append(el("p", `上次 ${before} → 本次 ${interview.score === null ? "待评分" : interview.score + " 分"}`));
+      comparison.append(el("h3", "复练前后证据对比"));
+      const before = previous.score === null || previous.score === undefined ? "待评分" : `${previous.score} 分`;
+      const prevStatus = CAPABILITY_LABELS[diff?.previous_capability_status || previous.capability_status] || "暂无法判断";
+      const currStatus = CAPABILITY_LABELS[diff?.current_capability_status] || "待评分";
+      const metaRow = el("div", undefined, "mi-finding-head");
+      metaRow.append(
+        statusBadge(`前：${prevStatus}`, diff?.previous_capability_status || previous.capability_status),
+        el("span", "→", "mi-muted"),
+        statusBadge(`后：${currStatus}`, diff?.current_capability_status),
+        el("span", `${before} → ${interview.score === null ? "待评分" : interview.score + " 分"}`, "mi-muted"),
+      );
+      comparison.append(metaRow);
+      if (diff?.added_evidence?.length) {
+        const added = el("ul");
+        added.append(...diff.added_evidence.map((quote) => el("li", `“${quote}”`)));
+        comparison.append(el("h4", "新增原文依据"), added);
+      }
+      if (diff?.remaining_uncertainties?.length) {
+        const rem = el("ul", undefined, "mi-uncertainties");
+        rem.append(...diff.remaining_uncertainties.map((item) => el("li", item)));
+        comparison.append(el("h4", "仍存在的疑点"), rem);
+      }
       const details = el("details");
-      details.append(el("summary", "查看上次作答"), el("p", previous.text || "无转写", "mi-pre"));
+      details.append(el("summary", "查看上次作答与关联成果"), el("p", previous.text || "无转写", "mi-pre"));
       if (previous.practice_evidence) {
-        details.append(el("h4", "本次复练前提交的成果（本人提供，待核对）"), el("p", previous.practice_evidence, "mi-pre"));
+        const evLabel = EVIDENCE_LABELS[previous.evidence_status] || "本人自述";
+        details.append(el("h4", `复练前成果（${evLabel}）`), el("p", previous.practice_evidence, "mi-pre"));
       }
       comparison.append(details);
       cards.append(comparison);

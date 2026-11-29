@@ -1,20 +1,34 @@
-<div id="careerContinue" class="career-continue" hidden></div>
+<section id="careerContinue" class="career-continue" aria-label="继续上次任务" hidden></section>
 <section class="career-start" aria-label="从你的求职状态开始">
     <button class="career-start-path" type="button" data-open-discovery>
-        <strong>我还没确定方向</strong><span>从做过的事和现实安排，找两个值得尝试的方向 →</span>
+        <strong>探索我的职业方向</strong><span>从一段经历或已有简历出发，找到可验证的候选方向 →</span>
     </button>
     <a class="career-start-path" href="{{ url_for('recruitment.page') }}">
-        <strong>我已经有目标</strong><span>查看岗位，准备简历与面试 →</span>
+        <strong>推进我的求职目标</strong><span>已有目标岗位或 JD，直接查看岗位并准备申请 →</span>
     </a>
+    <button class="ca-button" type="button" data-open-career-agent>职业决策助手</button>
 </section>
+<dialog id="careerAgent" class="career-discovery" aria-labelledby="careerAgentTitle">
+    <header><h2 id="careerAgentTitle">职业决策助手</h2><button type="button" data-close-career-agent aria-label="关闭职业决策助手">×</button></header>
+    <form id="careerAgentGoal">
+        <label>你想推进什么目标？<textarea name="goal" maxlength="2000" rows="2" required placeholder="例如：用本周两小时核对我对数据分析岗位的准备情况"></textarea></label>
+        <button type="submit" class="ca-button primary">开始任务</button>
+    </form>
+    <label id="careerAgentHistory" hidden>最近任务<select></select></label>
+    <p id="careerAgentStatus" role="status"></p>
+    <div id="careerAgentResult"></div>
+</dialog>
 <dialog id="careerDiscovery" class="career-discovery" aria-labelledby="discoveryTitle">
-    <header><h2 id="discoveryTitle">从你做过的事开始</h2><button type="button" data-close-discovery aria-label="关闭职业探索">×</button></header>
+    <header><h2 id="discoveryTitle">探索我的职业方向</h2><button type="button" data-close-discovery aria-label="关闭职业探索">×</button></header>
     <form id="discoveryForm">
-        <label>讲一件你亲手做过的事<textarea name="experience" required minlength="10" maxlength="6000" rows="4" placeholder="课程作业、社团活动、兼职都可以。你负责什么，做了哪些事，哪些部分喜欢或不喜欢？"></textarea></label>
-        <label>你现在有哪些想法或限制？<textarea name="preferences" maxlength="2000" rows="2" placeholder="例如只能留在武汉，想尽快有收入，每周还有毕业设计。"></textarea></label>
-        <label>每周可用于探索的小时数<input name="weekly_hours" type="number" required min="0.5" max="40" step="0.5" value="3"></label>
-        <label class="discovery-resume"><input name="use_resume" type="checkbox">同时参考我已保存的简历</label>
-        <button type="submit" class="ca-button primary">探索可尝试的方向</button>
+        <label>讲一件你亲手做过的事<textarea name="experience" maxlength="6000" rows="3" placeholder="课程项目、竞赛、社团或兼职都可以（勾选下方已有简历时可不填）"></textarea></label>
+        <div class="discovery-constraints-grid">
+            <label>意向城市<input name="city" type="text" maxlength="100" placeholder="可跳过，如：武汉"></label>
+            <label>每周探索小时数<input name="weekly_hours" type="number" min="0.5" max="40" step="0.5" placeholder="可跳过，如：3"></label>
+        </div>
+        <label>其他想法或限制<textarea name="preferences" maxlength="2000" rows="2" placeholder="可跳过，例如近期准备毕业设计或偏好方向"></textarea></label>
+        <label class="discovery-resume"><input name="use_resume" type="checkbox">参考我已保存的简历</label>
+        <button type="submit" class="ca-button primary">开始探索</button>
     </form>
     <p id="discoveryStatus" role="status" aria-live="polite"></p>
     <div id="discoveryResults"></div>

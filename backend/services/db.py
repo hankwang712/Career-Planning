@@ -4,6 +4,7 @@ import os
 import sqlite3
 import threading
 import time
+from contextlib import nullcontext
 
 from werkzeug.security import check_password_hash
 
@@ -13,6 +14,7 @@ DB_PATH = os.path.join(APP_DATA_DIR, "app.db")
 logger = logging.getLogger(__name__)
 
 _local = threading.local()
+_DELIVERY_MIGRATION = "career_delivery_outcomes_v1"
 
 
 def _get_conn():
@@ -31,6 +33,20 @@ def init_db():
     os.makedirs(APP_DATA_DIR, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
+    try:
+        existing = cur.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('recruitment_pipeline', 'auth_settings')"
+        ).fetchall()
+        tables = {row[0] for row in existing}
+        applied = "auth_settings" in tables and cur.execute(
+            "SELECT 1 FROM auth_settings WHERE name=?", (_DELIVERY_MIGRATION,)
+        ).fetchone()
+        if "recruitment_pipeline" in tables and not applied:
+            from .db_backup import backup_before_delivery_migration
+            backup_before_delivery_migration()
+    except Exception:
+        conn.close()
+        raise
     cur.execute("PRAGMA journal_mode = WAL")
 
     cur.execute(
@@ -137,6 +153,8 @@ def init_db():
     from .resume.rewrite import init_schema as init_resume_rewrite_schema
     init_schema(conn)
     init_recruitment_schema(conn)
+    conn.execute("INSERT OR IGNORE INTO auth_settings VALUES (?, '1')", (_DELIVERY_MIGRATION,))
+    conn.commit()
     init_resume_rewrite_schema(conn)
     _split_legacy_user_states(conn)
     _scrub_legacy_llm_secrets(conn)
@@ -287,14 +305,15 @@ def load_user_state(username):
     return state
 
 
-def save_user_state(username, payload):
+def save_user_state(username, payload, *, conn=None):
     name = str(username or "").strip()
     new = payload if isinstance(payload, dict) else {}
     serialized = {str(section): _dump(value) for section, value in new.items()}
     baseline = payload.loaded if isinstance(payload, TrackedState) else None
-    conn = _get_conn()
+    owns_transaction = conn is None
+    conn = conn if conn is not None else _get_conn()
     now = time.time()
-    with conn:
+    with conn if owns_transaction else nullcontext():
         if baseline is None:
             # A freshly built dict replaces the user's state, as before.
             baseline = {row["section"]: row["payload"] for row in conn.execute(

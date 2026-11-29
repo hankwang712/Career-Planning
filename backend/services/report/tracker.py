@@ -113,8 +113,17 @@ def _build_career_report_tracker(bundle, existing_tracker=None, current_capabili
         return None
 
     existing = existing_tracker if isinstance(existing_tracker, dict) else {}
-    interview_items = [dict(item) for item in existing.get("plan_items", [])
-                       if isinstance(item, dict) and item.get("source_type") == "mock_interview"]
+    interview_items = []
+    for item in existing.get("plan_items", []):
+        if isinstance(item, dict) and item.get("source_type") == "mock_interview":
+            copied = dict(item)
+            copied.setdefault("requirement", "")
+            copied.setdefault("capability_status", "evidence_missing")
+            copied.setdefault("evidence_status", "self_reported" if copied.get("evidence") else "missing")
+            copied.setdefault("artifact_ref", "")
+            copied.setdefault("verification_feedback", "")
+            copied.setdefault("evidence_written_back", False)
+            interview_items.append(copied)
     weekly_hours = existing.get("weekly_hours")
     if str(existing.get("report_id") or "") != report_id:
         existing = {}
@@ -180,7 +189,12 @@ def _build_career_report_tracker(bundle, existing_tracker=None, current_capabili
                 "deadline": str(item.get("due_date") or ""),
                 "hours": item.get("hours"), "cost": item.get("cost"),
                 "depends_on": item.get("depends_on") or [],
-                "week": item.get("week"), "requirement": item.get("requirement") or "",
+                "week": item.get("week"), "requirement": item.get("requirement") or previous.get("requirement") or "",
+                "capability_status": str(previous.get("capability_status") or item.get("capability_status") or ""),
+                "evidence_status": str(previous.get("evidence_status") or item.get("evidence_status") or "missing"),
+                "artifact_ref": str(previous.get("artifact_ref") or item.get("artifact_ref") or ""),
+                "verification_feedback": str(previous.get("verification_feedback") or item.get("verification_feedback") or ""),
+                "evidence_written_back": bool(previous.get("evidence_written_back") or item.get("evidence_written_back")),
                 "entry_conditions": item.get("entry_conditions") or "",
             }
         )
@@ -213,7 +227,12 @@ def _build_career_report_tracker(bundle, existing_tracker=None, current_capabili
                     "phase_key": item.get("phase_key", "short"),
                     "deliverable": str(task.get("deliverable") or ""),
                     "acceptance_criteria": str(task.get("acceptance_criteria") or ""),
-                    "requirement": task.get("requirement") or "",
+                    "requirement": task.get("requirement") or prev_task.get("requirement") or "",
+                    "capability_status": str(prev_task.get("capability_status") or task.get("capability_status") or ""),
+                    "evidence_status": str(prev_task.get("evidence_status") or task.get("evidence_status") or "missing"),
+                    "artifact_ref": str(prev_task.get("artifact_ref") or task.get("artifact_ref") or ""),
+                    "verification_feedback": str(prev_task.get("verification_feedback") or task.get("verification_feedback") or ""),
+                    "evidence_written_back": bool(prev_task.get("evidence_written_back") or task.get("evidence_written_back")),
                     "conditional": bool(task.get("conditional")),
                 }
             )
@@ -375,6 +394,8 @@ def _build_career_report_tracker(bundle, existing_tracker=None, current_capabili
         },
         "plan_items": plan_items,
         "weekly_hours": weekly_hours,
+        "plan_version": int(existing.get("plan_version") or 1),
+        "review_date": str(existing.get("review_date") or ""),
         "checkpoints": checkpoints,
         "ability_growth": ability_growth,
         "versions": versions,

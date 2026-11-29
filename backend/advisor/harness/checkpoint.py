@@ -8,8 +8,28 @@ import json
 from pathlib import Path
 import sqlite3
 import time
-from typing import Any
+from typing import Any, Protocol
 from uuid import uuid4
+
+
+class CheckpointStore(Protocol):
+    """Protocol implemented by in-memory and SQLite checkpoint stores."""
+
+    def load(self, thread_id: str) -> CheckpointSnapshot:
+        ...
+
+    def save(
+        self,
+        thread_id: str,
+        *,
+        status: str,
+        next_steps: tuple[str, ...] | list[str],
+        values: dict[str, Any],
+        review: dict[str, Any] | None = None,
+        errors: list[str] | None = None,
+        events: list[dict[str, Any]] | None = None,
+    ) -> CheckpointSnapshot:
+        ...
 
 
 @dataclass

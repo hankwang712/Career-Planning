@@ -157,6 +157,23 @@
     return source === "report" ? "报告" : "手动";
   }
 
+  const CAPABILITY_LABELS = {
+    supported: "已有证据",
+    partial: "部分支持",
+    evidence_missing: "待补证据",
+    confirmed_gap: "已确认差距",
+    unknown: "暂无法判断"
+  };
+
+  const EVIDENCE_LABELS = {
+    missing: "未交成果",
+    self_reported: "自述成果",
+    artifact_submitted: "待核验",
+    artifact_verified: "成果已核验",
+    returned_for_revision: "已退回补充",
+    verification_failed: "核验未通过"
+  };
+
   function normalizeTask(rawTask, index) {
     const raw = rawTask && typeof rawTask === "object" ? rawTask : {};
     return {
@@ -166,7 +183,11 @@
       tag: String(raw.tag || "").trim(),
       deadline: String(raw.deadline || "").trim(),
       xp: Math.max(0, Number(raw.xp ?? 20) || 0),
-      done: Boolean(raw.done || String(raw.status || "").trim().toLowerCase() === "done")
+      done: Boolean(raw.done || String(raw.status || "").trim().toLowerCase() === "done"),
+      capability_status: String(raw.capability_status || "").trim(),
+      evidence_status: String(raw.evidence_status || "").trim(),
+      verification_feedback: String(raw.verification_feedback || "").trim(),
+      evidence_written_back: Boolean(raw.evidence_written_back)
     };
   }
 
@@ -316,7 +337,7 @@
       const actualAction = item.is_action || Boolean(item.deliverable && !item.is_roadmap);
       const taskNote = (task) => [
         task.source_type === "mock_interview" ? `来源：模拟面试 · ${task.role} · ${task.question}` : "",
-        task.evidence ? `本人提供的成果（待核对）：${task.evidence}` : "",
+        task.evidence ? `成果（${EVIDENCE_LABELS[task.evidence_status] || "待核对"}）：${task.evidence}` : "",
         task.schedule_reason || "",
         task.requirement ? `对应要求：${task.requirement}` : "",
         task.deliverable ? `交付物：${task.deliverable}` : "",
@@ -327,7 +348,11 @@
       ].filter(Boolean).join("\n");
 
       if (actualAction) tasks.push({ id: item.id, title: item.title, note: taskNote(item),
-        deadline: item.deadline, tag: item.week ? `第${item.week}周` : "近期行动", xp: 20, done: item.status === "done" });
+        deadline: item.deadline, tag: item.week ? `第${item.week}周` : "近期行动", xp: 20, done: item.status === "done",
+        capability_status: item.capability_status || "",
+        evidence_status: item.evidence_status || "",
+        verification_feedback: item.verification_feedback || "",
+        evidence_written_back: Boolean(item.evidence_written_back) });
 
       // 1. Phase objective as an overview task
       if (summary && !actualAction && !item.is_roadmap && !(tasksByPhase[String(item?.id || "")] || []).length) {
@@ -350,7 +375,11 @@
           note: taskNote(task),
           deadline: task.deadline || "",
           xp: 20,
-          done: String(task?.status || "").trim().toLowerCase() === "done"
+          done: String(task?.status || "").trim().toLowerCase() === "done",
+          capability_status: task.capability_status || "",
+          evidence_status: task.evidence_status || "",
+          verification_feedback: task.verification_feedback || "",
+          evidence_written_back: Boolean(task.evidence_written_back)
         });
       });
 
@@ -658,6 +687,10 @@
   }
 
   function renderTaskRow(task) {
+    const capLabel = task.capability_status ? (CAPABILITY_LABELS[task.capability_status] || task.capability_status) : "";
+    const evLabel = task.evidence_status && task.evidence_status !== "missing"
+      ? (EVIDENCE_LABELS[task.evidence_status] || task.evidence_status)
+      : "";
     return `
       <label class="lp-stage-task ${task.done ? "is-done" : ""}">
         <input class="lp-stage-task-input" type="checkbox" ${task.done ? "checked" : ""} onchange="togglePlanItem('${esc(task.planId)}','${esc(task.id)}')">
@@ -667,9 +700,13 @@
           <span class="lp-stage-task-meta">
             <span class="lp-stage-task-tag ${esc(taskTagClass(task.tag))}">${esc(task.tag || "技能")}</span>
             <span class="lp-stage-task-source">${esc(sourceLabel(task.source))}</span>
+            ${capLabel ? `<span class="lp-stage-task-tag evidence">${esc(capLabel)}</span>` : ""}
+            ${evLabel ? `<span class="lp-stage-task-tag ${task.evidence_status === "artifact_verified" ? "practice" : "interview"}">${esc(evLabel)}</span>` : ""}
+            ${task.evidence_written_back ? `<span class="lp-stage-task-tag practice">已入证据库</span>` : ""}
             ${task.planTitle && task.planTitle !== task.title ? `<span class="lp-stage-task-plan">${esc(task.planTitle)}</span>` : ""}
             ${task.deadline ? `<span class="lp-stage-task-deadline">截止 ${esc(task.deadline)}</span>` : ""}
           </span>
+          ${task.verification_feedback ? `<span class="lp-stage-task-note">${esc(task.verification_feedback)}</span>` : ""}
           ${task.note ? `<span class="lp-stage-task-note">${esc(task.note)}</span>` : ""}
         </span>
         <span class="lp-stage-task-xp">+${esc(task.xp)} XP</span>
@@ -873,9 +910,10 @@
       const isDerived = !taskId || taskId.includes("_objective") || taskId.includes("_focus_") || taskId.includes("_signal_");
       if (isDerived) return;
       const isCheckpoint = taskId.startsWith("checkpoint_");
+      const authHeaders = (await window.CareerAuth?.headers?.()) || {};
       await fetch("/api/career-report/tracker/item", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { ...authHeaders, "Content-Type": "application/json" },
         body: JSON.stringify({
           item_type: isCheckpoint ? "checkpoint" : "plan",
           item_id: isCheckpoint ? taskId.slice("checkpoint_".length) : taskId,

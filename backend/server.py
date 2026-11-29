@@ -27,6 +27,7 @@ from services import console_log as _console_log
 from services import db as _app_db
 from services import llm_env
 from services import personality
+from services.agent import create_blueprint as create_agent_blueprint
 from services.career import create_blueprint as create_career_blueprint, snapshot as career_snapshot
 from services.chat import create_blueprint as create_chat_blueprint
 from services.chat.api import create_app as create_chat_app
@@ -127,6 +128,9 @@ app.register_blueprint(workspace_tools.blueprint)
 app.register_blueprint(create_interview_blueprint(_login_required, _model_runtime))
 app.register_blueprint(create_mock_interview_blueprint(_current_user, _login_required, _model_runtime, _chat_resume_source))
 app.register_blueprint(create_discovery_blueprint(_current_user, _login_required, _model_runtime, _chat_resume_source))
+_agent_blueprint = create_agent_blueprint(_current_user, _login_required)
+app.register_blueprint(_agent_blueprint)
+app.extensions["career_agent_service"] = _agent_blueprint.agent_service
 app.register_blueprint(create_portrait_blueprint(_login_required, _current_user, _load_user_state, _save_user_state))
 app.register_blueprint(create_news_blueprint())
 app.register_blueprint(create_pages_blueprint(_current_user))

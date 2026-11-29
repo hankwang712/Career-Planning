@@ -71,3 +71,24 @@ class ApprovalGate:
         req.reviewer_note = note
         req.resolved_at = utc_now()
         return req
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "requests": [req.model_dump(mode="json") for req in self._requests.values()],
+        }
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any] | None) -> ApprovalGate:
+        gate = cls()
+        if not payload:
+            return gate
+        raw_reqs = payload.get("requests")
+        if isinstance(raw_reqs, list):
+            for item in raw_reqs:
+                req = ApprovalRequest.model_validate(item)
+                gate._requests[req.approval_id] = req
+        elif isinstance(raw_reqs, dict):
+            for item in raw_reqs.values():
+                req = ApprovalRequest.model_validate(item)
+                gate._requests[req.approval_id] = req
+        return gate

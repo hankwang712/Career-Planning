@@ -2,6 +2,7 @@
 from pathlib import Path
 import sqlite3
 import time
+from uuid import uuid4
 
 from . import db
 from .paths import APP_DATA_DIR
@@ -9,6 +10,31 @@ from .paths import APP_DATA_DIR
 BACKUP_DIR = Path(APP_DATA_DIR) / "backups"
 MAX_BACKUPS = 5
 MIN_INTERVAL_SECONDS = 600
+DELIVERY_MIGRATION_BACKUP = "pre-career-delivery-v1.db"
+
+
+def _snapshot(destination):
+    temporary = destination.with_name(f".{destination.stem}-{uuid4().hex}.tmp")
+    try:
+        src = sqlite3.connect(db.DB_PATH, timeout=10)
+        try:
+            dst = sqlite3.connect(str(temporary))
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
+        finally:
+            src.close()
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def backup_before_delivery_migration():
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    destination = BACKUP_DIR / DELIVERY_MIGRATION_BACKUP
+    if not destination.exists():
+        _snapshot(destination)
 
 
 def list_backups():
@@ -36,15 +62,7 @@ def create_rolling_backup(*, force=False, max_keep=MAX_BACKUPS):
 
     stamp = time.strftime("%Y%m%d-%H%M%S")
     dest_path = BACKUP_DIR / f"app-{stamp}.db"
-    tmp_path = BACKUP_DIR / f".app-{stamp}.tmp"
-    src_conn = sqlite3.connect(str(src_path), timeout=10)
-    dst_conn = sqlite3.connect(str(tmp_path))
-    try:
-        src_conn.backup(dst_conn)
-    finally:
-        dst_conn.close()
-        src_conn.close()
-    tmp_path.replace(dest_path)
+    _snapshot(dest_path)
 
     all_files = sorted(BACKUP_DIR.glob("app-*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
     for stale in all_files[max(1, int(max_keep)):]:

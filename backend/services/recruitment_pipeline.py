@@ -13,6 +13,7 @@ import logging
 import re
 import time
 from typing import Literal
+import uuid
 from zoneinfo import ZoneInfo
 
 from flask import Response, current_app, jsonify, request
@@ -180,6 +181,7 @@ def init_schema(conn):
                 conn.execute(f"ALTER TABLE recruitment_pipeline ADD COLUMN {column} {definition}")
         # 索引依赖迁移后的列，必须放在 ALTER 之后（旧库升级路径）。
         conn.execute("CREATE INDEX IF NOT EXISTS recruitment_pipeline_saved ON recruitment_pipeline(owner, saved, saved_at DESC)")
+        migrate_legacy_delivery_records(conn)
 
 
 def load_config(conn, owner):
@@ -1169,27 +1171,277 @@ def _delivery_package(row):
             "greeting": greeting.get("text", ""), "mode": "dry-run", "generated_at": time.time()}
 
 
-def application_status(delivery):
-    """Only explicit user confirmation establishes an actual application."""
+APPLICATION_STATUSES = (
+    "not_prepared",
+    "materials_prepared",
+    "draft_filled",
+    "sent_confirmed",
+    "reply_received",
+    "interview_scheduled",
+    "offer_received",
+    "rejected",
+    "withdrawn",
+    "unknown",
+)
+
+CANONICAL_TO_SHORT_STATUS = {
+    "not_prepared": "pending",
+    "materials_prepared": "prepared",
+    "draft_filled": "draft_filled",
+    "sent_confirmed": "sent",
+    "reply_received": "replied",
+    "interview_scheduled": "interview",
+    "offer_received": "offer_received",
+    "rejected": "rejected",
+    "withdrawn": "withdrawn",
+    "unknown": "unknown",
+}
+
+OUTCOME_ALIAS_TO_CANONICAL = {
+    "pending": "not_prepared",
+    "not_prepared": "not_prepared",
+    "prepared": "materials_prepared",
+    "materials_prepared": "materials_prepared",
+    "draft_filled": "draft_filled",
+    "sent": "sent_confirmed",
+    "sent_confirmed": "sent_confirmed",
+    "replied": "reply_received",
+    "reply_received": "reply_received",
+    "interview": "interview_scheduled",
+    "interview_scheduled": "interview_scheduled",
+    "offer": "offer_received",
+    "offer_received": "offer_received",
+    "rejected": "rejected",
+    "withdrawn": "withdrawn",
+    "unknown": "unknown",
+}
+
+RECORDABLE_OUTCOMES = (
+    "sent_confirmed",
+    "reply_received",
+    "interview_scheduled",
+    "offer_received",
+    "rejected",
+    "withdrawn",
+    "unknown",
+)
+
+OUTCOME_TIMESTAMP_FIELDS = {
+    "sent_confirmed": "sent_confirmed_at",
+    "reply_received": "replied_at",
+    "interview_scheduled": "interview_at",
+    "offer_received": "offer_received_at",
+    "rejected": "rejected_at",
+    "withdrawn": "withdrawn_at",
+}
+
+APPLICATION_LABELS = {
+    "pending": "待准备",
+    "not_prepared": "待准备",
+    "prepared": "材料已准备",
+    "materials_prepared": "材料已准备",
+    "draft_filled": "草稿已填入",
+    "sent": "本人确认已发送",
+    "sent_confirmed": "本人确认已发送",
+    "replied": "收到招聘者回复",
+    "reply_received": "收到招聘者回复",
+    "interview": "进入面试",
+    "interview_scheduled": "进入面试",
+    "offer_received": "收到录用通知",
+    "rejected": "已拒绝",
+    "withdrawn": "已撤回",
+    "unknown": "进度不明",
+}
+
+UNREPLIED_FEEDBACK_NOTE = "无回复不推断为能力不足或拒绝"
+
+
+def canonical_application_status(delivery):
+    """Return canonical business application status; only explicit user confirmation establishes sent."""
+    if not isinstance(delivery, dict):
+        return "not_prepared"
+    if delivery.get("withdrawn_at"):
+        return "withdrawn"
+    if delivery.get("rejected_at"):
+        return "rejected"
+    if delivery.get("offer_received_at"):
+        return "offer_received"
     if delivery.get("interview_at"):
-        return "interview"
+        return "interview_scheduled"
     if delivery.get("replied_at"):
-        return "replied"
+        return "reply_received"
     if delivery.get("sent_confirmed_at"):
-        return "sent"
+        return "sent_confirmed"
+    corrected = delivery.get("corrected_status")
+    if corrected in APPLICATION_STATUSES:
+        return corrected
+    if delivery.get("application_status") == "unknown" or delivery.get("status") == "unknown":
+        return "unknown"
     if delivery.get("draft_status") == "draft_filled":
         return "draft_filled"
     if delivery.get("package"):
-        return "prepared"
-    return "pending"
+        return "materials_prepared"
+    return "not_prepared"
 
 
-APPLICATION_LABELS = {"pending": "待准备", "prepared": "材料已准备", "draft_filled": "草稿已填入",
-                      "sent": "本人确认已发送", "replied": "收到招聘者回复", "interview": "进入面试"}
+def application_status(delivery):
+    """Backward-compatible short application status key."""
+    return CANONICAL_TO_SHORT_STATUS[canonical_application_status(delivery)]
+
+
+def _material_version(row, delivery):
+    rewrite = _load(row["rewrite_payload"]) if row and "rewrite_payload" in row.keys() else {}
+    if rewrite.get("baseline_id"):
+        return f"rewrite:{rewrite['baseline_id']}"
+    if rewrite.get("mode"):
+        return f"rewrite:{rewrite['mode']}"
+    pkg = delivery.get("package") if isinstance(delivery, dict) else None
+    if isinstance(pkg, dict) and pkg.get("generated_at"):
+        return f"package:{int(pkg['generated_at'])}"
+    if isinstance(delivery, dict) and delivery.get("draft_status") == "draft_filled":
+        return "draft"
+    return "external"
+
+
+def _append_outcome_event(delivery, *, owner, row, outcome, source="user", note="",
+                          is_correction=False, replaces_event_id=None, occurred_at=None):
+    events = delivery.get("outcome_events")
+    events = list(events) if isinstance(events, list) else []
+    if is_correction and not replaces_event_id and events:
+        last = events[-1]
+        if isinstance(last, dict) and last.get("event_id"):
+            replaces_event_id = last["event_id"]
+    event = {
+        "event_id": uuid.uuid4().hex[:16],
+        "outcome": outcome,
+        "occurred_at": occurred_at if occurred_at is not None else time.time(),
+        "source": str(source or "user")[:64],
+        "material_version": _material_version(row, delivery),
+        "platform": row["source"],
+        "job_id": f"{row['source']}:{row['url_key']}",
+        "owner": owner,
+        "note": str(note or "").strip()[:500],
+        "is_correction": bool(is_correction),
+        "replaces_event_id": replaces_event_id,
+    }
+    events.append(event)
+    delivery["outcome_events"] = events
+    return event
+
+
+def migrate_legacy_delivery_records(conn):
+    """Idempotently normalize legacy dry-run and ambiguous delivered rows without fabricating sends."""
+    inside = conn.in_transaction
+    rows = conn.execute("""
+        SELECT owner, source, url_key, stage, follow_status, delivery_payload
+        FROM recruitment_pipeline
+        WHERE stage='delivered' OR delivery_payload<>''
+    """).fetchall()
+    now = time.time()
+    migrated_prepared = 0
+    migrated_unknown = 0
+    for row in rows:
+        row_owner, row_source, row_url_key, row_stage, row_follow_status, row_delivery_payload = row
+        delivery = _load(row_delivery_payload)
+        if delivery.get("sent_confirmed_at"):
+            continue
+        if any(delivery.get(field) for field in OUTCOME_TIMESTAMP_FIELDS.values()):
+            continue
+        pkg = delivery.get("package")
+        is_dry_run = (
+            delivery.get("mode") == "dry-run"
+            or (isinstance(pkg, dict) and pkg.get("mode") == "dry-run")
+        )
+        is_legacy_delivered = (
+            row_stage == "delivered"
+            or delivery.get("status") == "delivered"
+            or row_follow_status == FOLLOW_DELIVERED
+        )
+        if not is_legacy_delivered:
+            continue
+        if is_dry_run:
+            already_normalized = (
+                delivery.get("status") == "prepared"
+                and delivery.get("business_status") == "materials_prepared"
+                and row_follow_status == APPLICATION_LABELS["prepared"]
+                and ("legacy_delivery_snapshot" in delivery or delivery.get("delivered_at") is None)
+            )
+            needs_migration = (
+                delivery.get("status") == "delivered"
+                or row_follow_status == FOLLOW_DELIVERED
+                or (delivery.get("delivered_at") is not None and not already_normalized)
+            )
+            if not needs_migration:
+                continue
+            if "legacy_delivery_snapshot" not in delivery:
+                snapshot_payload = {k: v for k, v in delivery.items() if k != "legacy_delivery_snapshot"}
+                delivery["legacy_delivery_snapshot"] = {
+                    "stage": row_stage,
+                    "follow_status": row_follow_status,
+                    "payload": snapshot_payload,
+                }
+            delivery["status"] = "prepared"
+            delivery["application_status"] = "prepared"
+            delivery["business_status"] = "materials_prepared"
+            delivery["legacy_migrated_at"] = now
+            conn.execute(
+                """
+                UPDATE recruitment_pipeline
+                SET follow_status=?, delivery_payload=?, updated_at=?
+                WHERE owner=? AND source=? AND url_key=?
+                """,
+                (APPLICATION_LABELS["prepared"], _dump(delivery), now,
+                 row_owner, row_source, row_url_key),
+            )
+            migrated_prepared += 1
+        elif row_stage == "delivered" and not pkg and not delivery.get("draft_status"):
+            already_unknown = (
+                delivery.get("application_status") == "unknown"
+                and delivery.get("business_status") == "unknown"
+                and delivery.get("corrected_status") == "unknown"
+                and row_follow_status == APPLICATION_LABELS["unknown"]
+                and "legacy_delivery_snapshot" in delivery
+            )
+            if already_unknown:
+                continue
+            if "legacy_delivery_snapshot" not in delivery:
+                snapshot_payload = {k: v for k, v in delivery.items() if k != "legacy_delivery_snapshot"}
+                delivery["legacy_delivery_snapshot"] = {
+                    "stage": row_stage,
+                    "follow_status": row_follow_status,
+                    "payload": snapshot_payload,
+                }
+            delivery["status"] = "unknown"
+            delivery["application_status"] = "unknown"
+            delivery["business_status"] = "unknown"
+            delivery["corrected_status"] = "unknown"
+            delivery["legacy_migrated_at"] = now
+            conn.execute(
+                """
+                UPDATE recruitment_pipeline
+                SET follow_status=?, delivery_payload=?, updated_at=?
+                WHERE owner=? AND source=? AND url_key=?
+                """,
+                (APPLICATION_LABELS["unknown"], _dump(delivery), now,
+                 row_owner, row_source, row_url_key),
+            )
+            migrated_unknown += 1
+    if not inside and conn.in_transaction:
+        conn.commit()
+    return {
+        "migrated_prepared": migrated_prepared,
+        "migrated_unknown": migrated_unknown,
+        "total": migrated_prepared + migrated_unknown,
+    }
 
 
 def planning_outcome_context(owner):
-    """Return observed application results for replanning, scoped to the owner."""
+    """Return observed application results for replanning, scoped to the owner.
+
+    Includes confirmed-sent applications and external direct outcomes (replied, interview,
+    offer_received, rejected, withdrawn). Unreplied confirmed applications are explicitly
+    marked as unknown feedback so downstream planning never infers rejection or lack of skill.
+    """
     rows = db._get_conn().execute("""
         SELECT j.title, j.company, j.source, j.url_key, p.delivery_payload
         FROM recruitment_pipeline p
@@ -1200,13 +1452,38 @@ def planning_outcome_context(owner):
     observations = []
     for row in rows:
         delivery = _load(row["delivery_payload"])
-        if not delivery.get("sent_confirmed_at"):
+        has_observed_outcome = any(delivery.get(field) for field in OUTCOME_TIMESTAMP_FIELDS.values())
+        if not has_observed_outcome:
             continue
-        observations.append({"title": row["title"], "company": row["company"], "source": row["source"],
-                             "url_key": row["url_key"], "status": application_status(delivery),
-                             "sent_confirmed_at": delivery["sent_confirmed_at"],
-                             "replied_at": delivery.get("replied_at"),
-                             "interview_at": delivery.get("interview_at"), "confirmation_source": "user"})
+        biz_status = canonical_application_status(delivery)
+        short_status = CANONICAL_TO_SHORT_STATUS[biz_status]
+        unreplied = biz_status == "sent_confirmed"
+        outcome_events = delivery.get("outcome_events")
+        outcome_events = outcome_events if isinstance(outcome_events, list) else []
+        event = next((value for value in reversed(outcome_events)
+                      if isinstance(value, dict) and value.get("outcome") == biz_status), {})
+        observations.append({
+            "title": row["title"],
+            "company": row["company"],
+            "source": row["source"],
+            "url_key": row["url_key"],
+            "status": short_status,
+            "business_status": biz_status,
+            "sent_confirmed_at": delivery.get("sent_confirmed_at"),
+            "replied_at": delivery.get("replied_at"),
+            "interview_at": delivery.get("interview_at"),
+            "offer_received_at": delivery.get("offer_received_at"),
+            "rejected_at": delivery.get("rejected_at"),
+            "withdrawn_at": delivery.get("withdrawn_at"),
+            "external_direct": not bool(delivery.get("sent_confirmed_at")),
+            "feedback_status": "unknown" if unreplied else biz_status,
+            "feedback_note": UNREPLIED_FEEDBACK_NOTE if unreplied else "",
+            "confirmation_source": delivery.get("confirmation_source") or "user",
+            "event_id": event.get("event_id"),
+            "event_source": event.get("source") or "user",
+            "occurred_at": event.get("occurred_at"),
+            "note": event.get("note") or "",
+        })
         if len(observations) == 30:
             break
     return observations
@@ -1231,10 +1508,26 @@ def deliver_one(conn, owner, row, simulate="ok"):
             error = SIMULATED_ERRORS[simulate]
         if error is None:
             package = _delivery_package(row)
+            now = time.time()
+            delivery = {
+                **_load(row["delivery_payload"]),
+                "status": "prepared",
+                "application_status": "prepared",
+                "business_status": "materials_prepared",
+                "package": package,
+                "prepared_at": now,
+                "mode": "dry-run",
+            }
+            _append_outcome_event(
+                delivery,
+                owner=owner,
+                row=row,
+                outcome="materials_prepared",
+                source="local_dry_run",
+                occurred_at=now,
+            )
             _update(conn, owner, row["source"], row["url_key"], stage="delivered",
-                    follow_status="材料已准备", delivery_payload=_dump(
-                        {**_load(row["delivery_payload"]), "status": "prepared", "package": package,
-                         "prepared_at": time.time(), "mode": "dry-run"}),
+                    follow_status="材料已准备", delivery_payload=_dump(delivery),
                     failure_payload="", delivery_lock=0)
             return {"source": row["source"], "url_key": row["url_key"], "ok": True,
                     "status": "材料已准备", "package": package}
@@ -1685,18 +1978,57 @@ def funnel_payload(conn, owner):
     pending, ready = stages.get("approval", 0), stages.get("queued", 0)
     deliveries = [_load(row[0]) for row in conn.execute(
         "SELECT delivery_payload FROM recruitment_pipeline WHERE owner=?", (owner,))]
-    prepared = sum(bool(item.get("package")) for item in deliveries)
-    drafts = sum(item.get("draft_status") == "draft_filled" for item in deliveries)
+    prepared = sum(
+        (bool(item.get("package")) or item.get("corrected_status") == "materials_prepared")
+        and item.get("corrected_status") not in ("not_prepared", "unknown")
+        for item in deliveries
+    )
+    drafts = sum(
+        item.get("draft_status") == "draft_filled"
+        and item.get("corrected_status") not in ("not_prepared", "unknown")
+        for item in deliveries
+    )
     delivered = sum(bool(item.get("sent_confirmed_at")) for item in deliveries)
     replied = sum(bool(item.get("replied_at")) for item in deliveries)
     interviews = sum(bool(item.get("interview_at")) for item in deliveries)
-    tiles = (("crawled", "全网抓取", total), ("cleaned", "规则清洗", cleaned),
-             ("evaluated", "AI评估", evaluated), ("pending", "待审批", pending),
-             ("ready", "待准备", ready), ("prepared", "材料已准备", prepared),
-             ("draft_filled", "草稿已填入", drafts), ("delivered", "本人确认已发送", delivered),
-             ("replied", "收到回复", replied), ("interview", "进入面试", interviews))
-    return {"stages": [{"key": key, "label": label, "count": count, "unit": "条"} for key, label, count in tiles],
-            "delivery_rate": round(delivered / max(evaluated, 1) * 100)}
+    offers = sum(bool(item.get("offer_received_at")) for item in deliveries)
+    rejected = sum(bool(item.get("rejected_at")) for item in deliveries)
+    withdrawn = sum(bool(item.get("withdrawn_at")) for item in deliveries)
+    unknown = sum(canonical_application_status(item) == "unknown" for item in deliveries)
+    external_direct_outcomes = sum(
+        not item.get("sent_confirmed_at")
+        and any(item.get(field) for field in ("replied_at", "interview_at", "offer_received_at", "rejected_at", "withdrawn_at"))
+        for item in deliveries
+    )
+    funnel_notes = []
+    if external_direct_outcomes:
+        funnel_notes.append(
+            f"含 {external_direct_outcomes} 条外部直接申请/跨路径反馈（未计入「本人确认已发送」），各结果按独立事件统计。"
+        )
+    if unknown:
+        funnel_notes.append(f"含 {unknown} 条进度不明记录，未计入确认发送。")
+    tiles = (
+        ("crawled", "全网抓取", total),
+        ("cleaned", "规则清洗", cleaned),
+        ("evaluated", "AI评估", evaluated),
+        ("pending", "待审批", pending),
+        ("ready", "待准备", ready),
+        ("prepared", "材料已准备", prepared),
+        ("draft_filled", "草稿已填入", drafts),
+        ("delivered", "本人确认已发送", delivered),
+        ("replied", "收到回复", replied),
+        ("interview", "进入面试", interviews),
+        ("offer_received", "收到录用通知", offers),
+        ("rejected", "申请已拒绝", rejected),
+        ("withdrawn", "已撤回", withdrawn),
+        ("unknown", "进度不明", unknown),
+    )
+    return {
+        "stages": [{"key": key, "label": label, "count": count, "unit": "条"} for key, label, count in tiles],
+        "delivery_rate": round(delivered / max(evaluated, 1) * 100),
+        "external_direct_outcomes": external_direct_outcomes,
+        "funnel_notes": funnel_notes,
+    }
 
 
 def rail_payload(conn, owner, config):
@@ -1842,9 +2174,12 @@ def jobs_payload(conn, owner, tab, keyword, limit, offset, source=""):
         item = dict(row)
         item["meta"] = _load(item["meta"])
         delivery = _load(item.pop("delivery_payload"))
-        item["application_status"] = application_status(delivery)
+        biz_status = canonical_application_status(delivery)
+        item["business_status"] = biz_status
+        item["application_status"] = CANONICAL_TO_SHORT_STATUS[biz_status]
+        item["outcome_count"] = len(delivery.get("outcome_events") or []) if isinstance(delivery.get("outcome_events"), list) else 0
         if item["application_status"] != "pending":
-            item["follow_status"] = APPLICATION_LABELS[item["application_status"]]
+            item["follow_status"] = APPLICATION_LABELS[biz_status]
         item["failure"] = _load(item["failure_payload"])
         item.pop("failure_payload", None)
         semantic_payload = item.pop("semantic_reason_payload")
@@ -2110,9 +2445,12 @@ def register_routes(blueprint):
         if not item["cleaning_reason"]:
             item["cleaning_reason"] = ai.semantic_reason(semantic_payload)
         item["cleaning_status"] = item["cleaning_status"] or "unreviewed"
-        item["application_status"] = application_status(item["delivery_payload"])
+        biz_status = canonical_application_status(item["delivery_payload"])
+        item["business_status"] = biz_status
+        item["application_status"] = CANONICAL_TO_SHORT_STATUS[biz_status]
+        item["outcome_events"] = item["delivery_payload"].get("outcome_events") if isinstance(item["delivery_payload"].get("outcome_events"), list) else []
         if item["application_status"] != "pending":
-            item["follow_status"] = APPLICATION_LABELS[item["application_status"]]
+            item["follow_status"] = APPLICATION_LABELS[biz_status]
         return jsonify(item)
 
     @blueprint.post(API + "/application-outcome")
@@ -2120,10 +2458,26 @@ def register_routes(blueprint):
     def pipeline_application_outcome():
         payload = request.get_json(silent=True) or {}
         identity = _identity(payload)
-        outcome = payload.get("outcome")
-        fields = {"sent": "sent_confirmed_at", "replied": "replied_at", "interview": "interview_at"}
-        if not identity or outcome not in fields:
+        raw_outcome = str(payload.get("outcome") or "").strip()
+        is_correction = bool(
+            payload.get("correct") is True
+            or payload.get("action") == "correct"
+            or raw_outcome == "reset"
+        )
+        canonical_target = None if raw_outcome == "reset" else OUTCOME_ALIAS_TO_CANONICAL.get(raw_outcome)
+        if not identity:
+            return jsonify(message="岗位记录无效。"), 400
+        if raw_outcome != "reset" and not canonical_target:
             return jsonify(message="请选择有效的求职结果。"), 400
+        if not is_correction and canonical_target not in RECORDABLE_OUTCOMES:
+            return jsonify(message="请选择有效的求职结果。"), 400
+        note = str(payload.get("note") or "").strip()[:500]
+        record_source = str(
+            payload.get("record_source") or payload.get("confirmation_source") or "user"
+        ).strip()[:64] or "user"
+        replaces_event_id = payload.get("replaces_event_id")
+        if replaces_event_id is not None and not isinstance(replaces_event_id, str):
+            replaces_event_id = None
         owner = _current_user()["username"]
         conn = db._get_conn()
         with conn:
@@ -2132,18 +2486,122 @@ def register_routes(blueprint):
             if not row:
                 return jsonify(message="岗位记录不存在。"), 404
             delivery = _load(row["delivery_payload"])
-            if outcome != "sent" and not delivery.get("sent_confirmed_at"):
-                return jsonify(message="请先确认已向该岗位发送申请。"), 409
-            if outcome == "sent" and row["stage"] not in ("queued", "delivered"):
-                return jsonify(message="请先准备并确认申请材料。"), 409
-            field = fields[outcome]
-            delivery.setdefault(field, time.time())
-            delivery["confirmation_source"] = "user"
-            status = application_status(delivery)
-            delivery["status"] = status
-            _update(conn, owner, *identity, stage="delivered", follow_status=APPLICATION_LABELS[status],
-                    delivery_payload=_dump(delivery))
-        return jsonify(application_status=status, delivery=delivery)
+            now = time.time()
+            if is_correction:
+                if raw_outcome == "reset":
+                    if delivery.get("package"):
+                        target = "materials_prepared"
+                    elif delivery.get("draft_status") == "draft_filled":
+                        target = "draft_filled"
+                    else:
+                        target = "not_prepared"
+                else:
+                    target = canonical_target
+
+                if target in ("not_prepared", "materials_prepared", "draft_filled", "unknown"):
+                    for field in OUTCOME_TIMESTAMP_FIELDS.values():
+                        delivery.pop(field, None)
+                    if target == "draft_filled":
+                        delivery["draft_status"] = "draft_filled"
+                        delivery.setdefault("draft_prepared_at", now)
+                        delivery.pop("corrected_status", None)
+                    elif target == "materials_prepared" and delivery.get("package"):
+                        delivery.pop("corrected_status", None)
+                    else:
+                        delivery["corrected_status"] = target
+                elif target == "sent_confirmed":
+                    delivery.setdefault("sent_confirmed_at", now)
+                    for field in ("replied_at", "interview_at", "offer_received_at", "rejected_at", "withdrawn_at"):
+                        delivery.pop(field, None)
+                    delivery.pop("corrected_status", None)
+                elif target == "reply_received":
+                    delivery.setdefault("replied_at", now)
+                    for field in ("interview_at", "offer_received_at", "rejected_at", "withdrawn_at"):
+                        delivery.pop(field, None)
+                    delivery.pop("corrected_status", None)
+                elif target == "interview_scheduled":
+                    delivery.setdefault("interview_at", now)
+                    for field in ("offer_received_at", "rejected_at", "withdrawn_at"):
+                        delivery.pop(field, None)
+                    delivery.pop("corrected_status", None)
+                elif target == "offer_received":
+                    delivery.setdefault("offer_received_at", now)
+                    for field in ("rejected_at", "withdrawn_at"):
+                        delivery.pop(field, None)
+                    delivery.pop("corrected_status", None)
+                elif target == "rejected":
+                    delivery.setdefault("rejected_at", now)
+                    delivery.pop("withdrawn_at", None)
+                    delivery.pop("corrected_status", None)
+                elif target == "withdrawn":
+                    delivery.setdefault("withdrawn_at", now)
+                    delivery.pop("rejected_at", None)
+                    delivery.pop("corrected_status", None)
+
+                _append_outcome_event(
+                    delivery,
+                    owner=owner,
+                    row=row,
+                    outcome=target,
+                    source=record_source,
+                    note=note,
+                    is_correction=True,
+                    replaces_event_id=replaces_event_id,
+                    occurred_at=now,
+                )
+            else:
+                target = canonical_target
+                if target == "unknown":
+                    delivery["corrected_status"] = "unknown"
+                    _append_outcome_event(
+                        delivery,
+                        owner=owner,
+                        row=row,
+                        outcome="unknown",
+                        source=record_source,
+                        note=note,
+                        is_correction=False,
+                        occurred_at=now,
+                    )
+                else:
+                    field = OUTCOME_TIMESTAMP_FIELDS[target]
+                    already_set = bool(delivery.get(field))
+                    delivery.setdefault(field, now)
+                    delivery.pop("corrected_status", None)
+                    if not already_set or note:
+                        _append_outcome_event(
+                            delivery,
+                            owner=owner,
+                            row=row,
+                            outcome=target,
+                            source=record_source,
+                            note=note,
+                            is_correction=False,
+                            occurred_at=now,
+                        )
+            delivery["confirmation_source"] = record_source
+            biz_status = canonical_application_status(delivery)
+            short_status = CANONICAL_TO_SHORT_STATUS[biz_status]
+            delivery["status"] = short_status
+            delivery["application_status"] = short_status
+            delivery["business_status"] = biz_status
+            next_stage = "delivered" if (row["stage"] == "queued" and biz_status == "sent_confirmed") else row["stage"]
+            _update(
+                conn,
+                owner,
+                *identity,
+                stage=next_stage,
+                follow_status=APPLICATION_LABELS[biz_status],
+                delivery_payload=_dump(delivery),
+            )
+        return jsonify(
+            application_status=short_status,
+            business_status=biz_status,
+            follow_status=APPLICATION_LABELS[biz_status],
+            stage=next_stage,
+            delivery=delivery,
+            outcome_events=delivery.get("outcome_events", []),
+        )
 
     @blueprint.post(API + "/tasks/start")
     @_login_required
@@ -2428,8 +2886,21 @@ def register_routes(blueprint):
                 conn.execute("BEGIN IMMEDIATE")
                 current = _job_material(conn, (owner, *identity))
                 prev = _load(current["delivery_payload"])
-                _update(conn, owner, *identity,
-                        delivery_payload=_dump({**prev, "draft_prepared_at": time.time(), "draft_status": "draft_filled"}))
+                now = time.time()
+                updated_delivery = {
+                    **prev,
+                    "draft_prepared_at": now,
+                    "draft_status": "draft_filled",
+                }
+                _append_outcome_event(
+                    updated_delivery,
+                    owner=owner,
+                    row=current,
+                    outcome="draft_filled",
+                    source="chrome_bridge",
+                    occurred_at=now,
+                )
+                _update(conn, owner, *identity, delivery_payload=_dump(updated_delivery))
         status_code = 200 if result.get("ok") else 409
         return jsonify(**result, greeting=greeting), status_code
 

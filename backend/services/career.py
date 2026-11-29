@@ -80,6 +80,11 @@ TABLES = {"profile": "career_profiles", "entries": "career_entries", "skills": "
 LEVELS = {"self_report": "用户自述", "experience_support": "经历支持",
           "artifact_verified": "成果验证", "assessed": "实际评估"}
 
+EVIDENCE_SOURCE_TYPES = {"resume", "interview", "growth_task", "job_jd", "application_outcome", "user_self_report"}
+VERIFICATION_STATUSES = {"self_reported", "artifact_verified", "verification_failed", "expired", "withdrawn"}
+CAPABILITY_STATUSES = {"supported", "partial", "evidence_missing", "confirmed_gap", "unknown"}
+REVISION_STATUSES = {"proposed", "confirmed", "rejected"}
+
 
 def init_schema(conn):
     # JSON is used only for an immutable per-entity audit snapshot, never the live profile.
@@ -100,11 +105,61 @@ def init_schema(conn):
     for key, table in TABLES.items():
         conn.execute(f"CREATE TABLE IF NOT EXISTS {table} ({common}, {columns[key]})")
         conn.execute(f"CREATE INDEX IF NOT EXISTS {table}_owner ON {table}(owner)")
+    goal_cols = {row[1] for row in conn.execute("PRAGMA table_info(career_goals)")}
+    if "constraints_json" not in goal_cols:
+        conn.execute("ALTER TABLE career_goals ADD COLUMN constraints_json TEXT NOT NULL DEFAULT '{}'")
+    if "version" not in goal_cols:
+        conn.execute("ALTER TABLE career_goals ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
     conn.execute("""CREATE TABLE IF NOT EXISTS career_revisions (
         id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
         entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, version INTEGER NOT NULL,
         action TEXT NOT NULL, snapshot TEXT NOT NULL, created_at TEXT NOT NULL)""")
     conn.execute("CREATE INDEX IF NOT EXISTS career_revision_owner ON career_revisions(owner,entity_id)")
+    conn.execute("""CREATE TABLE IF NOT EXISTS career_evidence_refs (
+        id TEXT PRIMARY KEY,
+        owner TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+        source_type TEXT NOT NULL CHECK(source_type IN ('resume','interview','growth_task','job_jd','application_outcome','user_self_report')),
+        source_id TEXT NOT NULL DEFAULT '',
+        source_version TEXT NOT NULL DEFAULT '',
+        quote TEXT NOT NULL DEFAULT '',
+        verification_status TEXT NOT NULL DEFAULT 'self_reported'
+            CHECK(verification_status IN ('self_reported','artifact_verified','verification_failed','expired','withdrawn')),
+        target TEXT NOT NULL DEFAULT '',
+        requirement TEXT NOT NULL DEFAULT '',
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        needs_review INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL)""")
+    conn.execute("CREATE INDEX IF NOT EXISTS career_evidence_refs_owner ON career_evidence_refs(owner, updated_at DESC)")
+    conn.execute("""CREATE TABLE IF NOT EXISTS career_findings (
+        id TEXT PRIMARY KEY,
+        owner TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+        target TEXT NOT NULL DEFAULT '',
+        requirement TEXT NOT NULL DEFAULT '',
+        capability_status TEXT NOT NULL DEFAULT 'unknown'
+            CHECK(capability_status IN ('supported','partial','evidence_missing','confirmed_gap','unknown')),
+        personal_evidence_ids_json TEXT NOT NULL DEFAULT '[]',
+        job_evidence_ids_json TEXT NOT NULL DEFAULT '[]',
+        rationale TEXT NOT NULL DEFAULT '',
+        needs_review INTEGER NOT NULL DEFAULT 0,
+        review_reason TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL)""")
+    conn.execute("CREATE INDEX IF NOT EXISTS career_findings_owner ON career_findings(owner, target, requirement)")
+    conn.execute("""CREATE TABLE IF NOT EXISTS career_decision_revisions (
+        id TEXT PRIMARY KEY,
+        owner TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+        goal_id TEXT NOT NULL DEFAULT '',
+        old_version INTEGER NOT NULL DEFAULT 1,
+        new_version INTEGER NOT NULL DEFAULT 1,
+        trigger_event TEXT NOT NULL DEFAULT '',
+        reason TEXT NOT NULL DEFAULT '',
+        evidence_ids_json TEXT NOT NULL DEFAULT '[]',
+        diff_json TEXT NOT NULL DEFAULT '{}',
+        confirmation_status TEXT NOT NULL DEFAULT 'proposed'
+            CHECK(confirmation_status IN ('proposed','confirmed','rejected')),
+        created_at TEXT NOT NULL,
+        confirmed_at TEXT NOT NULL DEFAULT '')""")
+    conn.execute("CREATE INDEX IF NOT EXISTS career_decision_revisions_owner ON career_decision_revisions(owner, created_at DESC)")
 
 
 class CareerError(Exception):
@@ -255,8 +310,460 @@ def snapshot(owner):
     return result
 
 
+def _safe_json_loads(raw, default):
+    if not raw:
+        return default
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, type(default)) else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _deserialize_evidence_row(row):
+    item = dict(row)
+    item["metadata"] = _safe_json_loads(item.get("metadata_json"), {})
+    item["needs_review"] = bool(item.get("needs_review"))
+    return item
+
+
+def _deserialize_finding_row(row):
+    item = dict(row)
+    item["personal_evidence_ids"] = _safe_json_loads(item.get("personal_evidence_ids_json"), [])
+    item["job_evidence_ids"] = _safe_json_loads(item.get("job_evidence_ids_json"), [])
+    item["needs_review"] = bool(item.get("needs_review"))
+    return item
+
+
+def _deserialize_revision_row(row):
+    item = dict(row)
+    item["evidence_ids"] = _safe_json_loads(item.get("evidence_ids_json"), [])
+    item["diff"] = _safe_json_loads(item.get("diff_json"), {})
+    return item
+
+
+def record_career_evidence(
+    owner,
+    *,
+    source_type,
+    source_id,
+    quote,
+    verification_status="self_reported",
+    target="",
+    requirement="",
+    source_version="",
+    metadata=None,
+    conn=None,
+):
+    if source_type not in EVIDENCE_SOURCE_TYPES:
+        raise CareerError("无效的证据来源类型。")
+    if verification_status not in VERIFICATION_STATUSES:
+        raise CareerError("无效的证据核验状态。")
+    clean_quote = str(quote or "").strip()[:4000]
+    clean_source_id = str(source_id or "").strip()[:200]
+    if not clean_quote and not clean_source_id:
+        raise CareerError("请提供证据原文或来源标识。")
+    stamp = now()
+    evidence_id = uuid4().hex
+    meta_json = json.dumps(metadata if isinstance(metadata, dict) else {}, ensure_ascii=False)
+    own_conn = conn is None
+    conn = conn if conn is not None else db._get_conn()
+    params = (
+        evidence_id,
+        owner,
+        source_type,
+        clean_source_id,
+        str(source_version or "").strip()[:80],
+        clean_quote,
+        verification_status,
+        str(target or "").strip()[:200],
+        str(requirement or "").strip()[:300],
+        meta_json,
+        1 if verification_status in {"expired", "withdrawn", "verification_failed"} else 0,
+        stamp,
+        stamp,
+    )
+    if own_conn:
+        with conn:
+            conn.execute(
+                """INSERT INTO career_evidence_refs
+                   (id, owner, source_type, source_id, source_version, quote, verification_status,
+                    target, requirement, metadata_json, needs_review, created_at, updated_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                params,
+            )
+    else:
+        conn.execute(
+            """INSERT INTO career_evidence_refs
+               (id, owner, source_type, source_id, source_version, quote, verification_status,
+                target, requirement, metadata_json, needs_review, created_at, updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            params,
+        )
+    row = conn.execute("SELECT * FROM career_evidence_refs WHERE owner=? AND id=?", (owner, evidence_id)).fetchone()
+    return _deserialize_evidence_row(row)
+
+
+def list_career_evidence(
+    owner,
+    *,
+    target=None,
+    requirement=None,
+    source_type=None,
+    verification_status=None,
+    include_withdrawn=True,
+    limit=100,
+    conn=None,
+):
+    conn = conn if conn is not None else db._get_conn()
+    clauses = ["owner=?"]
+    params = [owner]
+    if target:
+        clauses.append("target=?")
+        params.append(str(target).strip())
+    if requirement:
+        clauses.append("requirement=?")
+        params.append(str(requirement).strip())
+    if source_type:
+        clauses.append("source_type=?")
+        params.append(str(source_type).strip())
+    if verification_status:
+        clauses.append("verification_status=?")
+        params.append(str(verification_status).strip())
+    elif not include_withdrawn:
+        clauses.append("verification_status NOT IN ('withdrawn','expired')")
+    params.append(max(1, min(int(limit), 500)))
+    rows = conn.execute(
+        f"SELECT * FROM career_evidence_refs WHERE {' AND '.join(clauses)} ORDER BY updated_at DESC, id DESC LIMIT ?",
+        params,
+    ).fetchall()
+    return [_deserialize_evidence_row(row) for row in rows]
+
+
+def withdraw_career_evidence(owner, evidence_id, reason="", *, status="withdrawn", conn=None, tracker_state=None):
+    if status not in {"withdrawn", "expired"}:
+        raise CareerError("撤回状态仅支持 withdrawn 或 expired。")
+    own_conn = conn is None
+    conn = conn if conn is not None else db._get_conn()
+    row = conn.execute("SELECT * FROM career_evidence_refs WHERE owner=? AND id=?", (owner, evidence_id)).fetchone()
+    if not row:
+        raise CareerError("证据记录不存在。", 404)
+    clean_reason = str(reason or "").strip()[:500]
+    review_text = (
+        f"关联证据 {evidence_id} 已{'过期' if status == 'expired' else '撤回'}"
+        + (f"：{clean_reason}" if clean_reason else "")
+    )
+    meta = _safe_json_loads(row["metadata_json"], {})
+    meta["withdraw_reason"] = clean_reason
+    meta["withdrawn_at"] = now()
+    stamp = now()
+    affected_findings = []
+
+    def _apply(active_conn):
+        active_conn.execute(
+            """UPDATE career_evidence_refs
+               SET verification_status=?, needs_review=1, metadata_json=?, updated_at=?
+               WHERE owner=? AND id=?""",
+            (status, json.dumps(meta, ensure_ascii=False), stamp, owner, evidence_id),
+        )
+        finding_rows = active_conn.execute(
+            "SELECT * FROM career_findings WHERE owner=?", (owner,)
+        ).fetchall()
+        for frow in finding_rows:
+            p_ids = _safe_json_loads(frow["personal_evidence_ids_json"], [])
+            j_ids = _safe_json_loads(frow["job_evidence_ids_json"], [])
+            if evidence_id in p_ids or evidence_id in j_ids:
+                active_conn.execute(
+                    """UPDATE career_findings
+                       SET needs_review=1, review_reason=?, updated_at=?
+                       WHERE owner=? AND id=?""",
+                    (review_text, stamp, owner, frow["id"]),
+                )
+                updated_frow = active_conn.execute(
+                    "SELECT * FROM career_findings WHERE owner=? AND id=?", (owner, frow["id"])
+                ).fetchone()
+                affected_findings.append(_deserialize_finding_row(updated_frow))
+
+    if own_conn:
+        with conn:
+            _apply(conn)
+    else:
+        _apply(conn)
+
+    # Propagate needs_review to affected tracker tasks without deleting user progress.
+    affected_tasks = []
+    try:
+        from services.user_state import _load_user_state, _save_user_state, APP_DATA_LOCK
+
+        ev_req = str(row["requirement"] or "").strip().lower()
+        with APP_DATA_LOCK:
+            state = tracker_state if tracker_state is not None else _load_user_state(owner)
+            report_state = state.get("career_report") if isinstance(state.get("career_report"), dict) else None
+            tracker = report_state.get("tracker") if isinstance(report_state, dict) and isinstance(report_state.get("tracker"), dict) else None
+            plan_items = tracker.get("plan_items") if isinstance(tracker, dict) and isinstance(tracker.get("plan_items"), list) else None
+            changed = False
+            if plan_items is not None:
+                for item in plan_items:
+                    if not isinstance(item, dict):
+                        continue
+                    item_ev_ids = item.get("evidence_ids") if isinstance(item.get("evidence_ids"), list) else []
+                    item_req = str(item.get("requirement") or "").strip().lower()
+                    linked = (
+                        evidence_id in item_ev_ids
+                        or str(item.get("evidence_id") or "") == evidence_id
+                        or (ev_req and item_req and (ev_req == item_req or ev_req in item_req))
+                    )
+                    if linked:
+                        item["needs_review"] = True
+                        item["review_reason"] = review_text
+                        changed = True
+                        affected_tasks.append({
+                            "id": str(item.get("id") or ""),
+                            "title": str(item.get("title") or ""),
+                            "status": str(item.get("status") or "pending"),
+                            "needs_review": True,
+                            "review_reason": review_text,
+                        })
+                if changed and tracker_state is None:
+                    _save_user_state(owner, state)
+    except Exception:
+        pass
+
+    return {
+        "evidence_id": evidence_id,
+        "verification_status": status,
+        "reason": clean_reason,
+        "affected_findings": affected_findings,
+        "affected_tasks": affected_tasks,
+    }
+
+
+def upsert_career_finding(
+    owner,
+    *,
+    target,
+    requirement,
+    capability_status="unknown",
+    personal_evidence_ids=None,
+    job_evidence_ids=None,
+    rationale="",
+    needs_review=False,
+    review_reason="",
+    finding_id=None,
+    conn=None,
+):
+    if capability_status not in CAPABILITY_STATUSES:
+        raise CareerError("无效的能力状态。")
+    clean_target = str(target or "").strip()[:200]
+    clean_req = str(requirement or "").strip()[:300]
+    if not clean_req:
+        raise CareerError("请提供能力或岗位要求描述。")
+    p_ids = [str(x).strip() for x in (personal_evidence_ids or []) if str(x).strip()]
+    j_ids = [str(x).strip() for x in (job_evidence_ids or []) if str(x).strip()]
+    stamp = now()
+    own_conn = conn is None
+    conn = conn if conn is not None else db._get_conn()
+
+    def _apply(active_conn):
+        existing = None
+        if finding_id:
+            existing = active_conn.execute(
+                "SELECT id FROM career_findings WHERE owner=? AND id=?", (owner, finding_id)
+            ).fetchone()
+        if not existing:
+            existing = active_conn.execute(
+                "SELECT id FROM career_findings WHERE owner=? AND target=? AND requirement=?",
+                (owner, clean_target, clean_req),
+            ).fetchone()
+        if existing:
+            fid = existing["id"]
+            active_conn.execute(
+                """UPDATE career_findings
+                   SET target=?, requirement=?, capability_status=?,
+                       personal_evidence_ids_json=?, job_evidence_ids_json=?,
+                       rationale=?, needs_review=?, review_reason=?, updated_at=?
+                   WHERE owner=? AND id=?""",
+                (
+                    clean_target,
+                    clean_req,
+                    capability_status,
+                    json.dumps(p_ids, ensure_ascii=False),
+                    json.dumps(j_ids, ensure_ascii=False),
+                    str(rationale or "").strip()[:2000],
+                    1 if needs_review else 0,
+                    str(review_reason or "").strip()[:500],
+                    stamp,
+                    owner,
+                    fid,
+                ),
+            )
+            return fid
+        fid = str(finding_id or uuid4().hex)
+        active_conn.execute(
+            """INSERT INTO career_findings
+               (id, owner, target, requirement, capability_status,
+                personal_evidence_ids_json, job_evidence_ids_json,
+                rationale, needs_review, review_reason, updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                fid,
+                owner,
+                clean_target,
+                clean_req,
+                capability_status,
+                json.dumps(p_ids, ensure_ascii=False),
+                json.dumps(j_ids, ensure_ascii=False),
+                str(rationale or "").strip()[:2000],
+                1 if needs_review else 0,
+                str(review_reason or "").strip()[:500],
+                stamp,
+            ),
+        )
+        return fid
+
+    if own_conn:
+        with conn:
+            fid = _apply(conn)
+    else:
+        fid = _apply(conn)
+    row = conn.execute("SELECT * FROM career_findings WHERE owner=? AND id=?", (owner, fid)).fetchone()
+    return _deserialize_finding_row(row)
+
+
+def list_career_findings(owner, target=None, *, only_needs_review=False, limit=100, conn=None):
+    conn = conn if conn is not None else db._get_conn()
+    clauses = ["owner=?"]
+    params = [owner]
+    if target:
+        clauses.append("target=?")
+        params.append(str(target).strip())
+    if only_needs_review:
+        clauses.append("needs_review=1")
+    params.append(max(1, min(int(limit), 500)))
+    rows = conn.execute(
+        f"SELECT * FROM career_findings WHERE {' AND '.join(clauses)} ORDER BY updated_at DESC, id DESC LIMIT ?",
+        params,
+    ).fetchall()
+    return [_deserialize_finding_row(row) for row in rows]
+
+
+def record_decision_revision(
+    owner,
+    *,
+    goal_id="",
+    old_version=1,
+    new_version=2,
+    trigger_event="",
+    reason="",
+    evidence_ids=None,
+    diff=None,
+    confirmation_status="proposed",
+    conn=None,
+):
+    if confirmation_status not in REVISION_STATUSES:
+        raise CareerError("无效的变更确认状态。")
+    stamp = now()
+    revision_id = uuid4().hex
+    ev_ids = [str(x).strip() for x in (evidence_ids or []) if str(x).strip()]
+    diff_obj = diff if isinstance(diff, dict) else {}
+    confirmed_at = stamp if confirmation_status in {"confirmed", "rejected"} else ""
+    own_conn = conn is None
+    conn = conn if conn is not None else db._get_conn()
+    params = (
+        revision_id,
+        owner,
+        str(goal_id or "").strip()[:120],
+        int(old_version),
+        int(new_version),
+        str(trigger_event or "").strip()[:120],
+        str(reason or "").strip()[:2000],
+        json.dumps(ev_ids, ensure_ascii=False),
+        json.dumps(diff_obj, ensure_ascii=False),
+        confirmation_status,
+        stamp,
+        confirmed_at,
+    )
+    if own_conn:
+        with conn:
+            conn.execute(
+                """INSERT INTO career_decision_revisions
+                   (id, owner, goal_id, old_version, new_version, trigger_event, reason,
+                    evidence_ids_json, diff_json, confirmation_status, created_at, confirmed_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                params,
+            )
+    else:
+        conn.execute(
+            """INSERT INTO career_decision_revisions
+               (id, owner, goal_id, old_version, new_version, trigger_event, reason,
+                evidence_ids_json, diff_json, confirmation_status, created_at, confirmed_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            params,
+        )
+    row = conn.execute("SELECT * FROM career_decision_revisions WHERE owner=? AND id=?", (owner, revision_id)).fetchone()
+    return _deserialize_revision_row(row)
+
+
+def get_decision_revision(owner, revision_id, *, conn=None):
+    conn = conn if conn is not None else db._get_conn()
+    row = conn.execute(
+        "SELECT * FROM career_decision_revisions WHERE owner=? AND id=?", (owner, revision_id)
+    ).fetchone()
+    return _deserialize_revision_row(row) if row else None
+
+
+def list_decision_revisions(owner, *, goal_id=None, confirmation_status=None, limit=50, conn=None):
+    conn = conn if conn is not None else db._get_conn()
+    clauses = ["owner=?"]
+    params = [owner]
+    if goal_id:
+        clauses.append("goal_id=?")
+        params.append(str(goal_id).strip())
+    if confirmation_status:
+        clauses.append("confirmation_status=?")
+        params.append(str(confirmation_status).strip())
+    params.append(max(1, min(int(limit), 200)))
+    rows = conn.execute(
+        f"SELECT * FROM career_decision_revisions WHERE {' AND '.join(clauses)} ORDER BY created_at DESC, id DESC LIMIT ?",
+        params,
+    ).fetchall()
+    return [_deserialize_revision_row(row) for row in rows]
+
+
+def confirm_decision_revision(owner, revision_id, status="confirmed", *, conn=None):
+    if status not in {"confirmed", "rejected"}:
+        raise CareerError("确认状态仅支持 confirmed 或 rejected。")
+    own_conn = conn is None
+    conn = conn if conn is not None else db._get_conn()
+    existing = conn.execute(
+        "SELECT * FROM career_decision_revisions WHERE owner=? AND id=?", (owner, revision_id)
+    ).fetchone()
+    if not existing:
+        raise CareerError("规划变更记录不存在。", 404)
+    stamp = now()
+    if own_conn:
+        with conn:
+            conn.execute(
+                """UPDATE career_decision_revisions
+                   SET confirmation_status=?, confirmed_at=?
+                   WHERE owner=? AND id=?""",
+                (status, stamp, owner, revision_id),
+            )
+    else:
+        conn.execute(
+            """UPDATE career_decision_revisions
+               SET confirmation_status=?, confirmed_at=?
+               WHERE owner=? AND id=?""",
+            (status, stamp, owner, revision_id),
+        )
+    row = conn.execute(
+        "SELECT * FROM career_decision_revisions WHERE owner=? AND id=?", (owner, revision_id)
+    ).fetchone()
+    return _deserialize_revision_row(row)
+
+
 def create_blueprint(login_required, current_user, state_provider, memory_provider=None):
-    blueprint = Blueprint("career", __name__, url_prefix="/api/career-profile")
+    blueprint = Blueprint("career", __name__)
 
     @blueprint.after_request
     def private(response):
@@ -276,7 +783,7 @@ def create_blueprint(login_required, current_user, state_provider, memory_provid
     def handle_conflict(error):
         return jsonify(message="记录已存在或关联资料已更新，请刷新后重试。"), 409
 
-    @blueprint.route("", methods=["GET"])
+    @blueprint.route("/api/career-profile", methods=["GET"])
     @login_required
     def get_profile():
         owner = current_user()["username"]
@@ -286,8 +793,8 @@ def create_blueprint(login_required, current_user, state_provider, memory_provid
         result["memories"] = memory_provider(owner) if memory_provider else []
         return jsonify(data=result)
 
-    @blueprint.route("/<key>", methods=["POST", "PUT"])
-    @blueprint.route("/<key>/<entity_id>", methods=["PUT", "DELETE"])
+    @blueprint.route("/api/career-profile/<key>", methods=["POST", "PUT"])
+    @blueprint.route("/api/career-profile/<key>/<entity_id>", methods=["PUT", "DELETE"])
     @login_required
     def mutate(key, entity_id=None):
         if key not in MODELS:
@@ -323,13 +830,13 @@ def create_blueprint(login_required, current_user, state_provider, memory_provid
             row = save_record(owner, key, payload, entity_id, conn=conn)
         return jsonify(data=row)
 
-    @blueprint.route("/history/<entity_id>")
+    @blueprint.route("/api/career-profile/history/<entity_id>")
     @login_required
     def history(entity_id):
         rows = db._get_conn().execute("SELECT entity_type,version,action,created_at,snapshot FROM career_revisions WHERE owner=? AND entity_id=? ORDER BY created_at DESC LIMIT 50", (current_user()["username"], entity_id)).fetchall()
         return jsonify(data=[{**dict(row), "snapshot": json.loads(row["snapshot"])} for row in rows])
 
-    @blueprint.route("/assessment-import", methods=["POST"])
+    @blueprint.route("/api/career-profile/assessment-import", methods=["POST"])
     @login_required
     def import_assessments():
         body = AssessmentImport.model_validate(request.get_json(silent=True))
@@ -344,5 +851,63 @@ def create_blueprint(login_required, current_user, state_provider, memory_provid
                 fields["completed_at"] = completed.isoformat()
                 imported(conn, owner, "assessments", f"{record.test}:{int(completed.timestamp() * 1000)}", fields, "local_assessment")
         return jsonify(message="测评记录已同步。")
+
+    @blueprint.route("/api/career/evidence", methods=["GET", "POST"])
+    @login_required
+    def career_evidence_collection():
+        owner = current_user()["username"]
+        if request.method == "GET":
+            items = list_career_evidence(
+                owner,
+                target=request.args.get("target") or None,
+                requirement=request.args.get("requirement") or None,
+                source_type=request.args.get("source_type") or None,
+                verification_status=request.args.get("verification_status") or None,
+            )
+            return jsonify(data=items)
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            raise CareerError("请求必须是 JSON 对象。")
+        if payload.get("verification_status", "self_reported") != "self_reported":
+            raise CareerError("手动录入只能登记用户自述。成果核验请通过成长任务。")
+        if not str(payload.get("quote") or "").strip():
+            raise CareerError("请填写自述内容。")
+        record = record_career_evidence(
+            owner,
+            source_type="user_self_report",
+            source_id="",
+            quote=str(payload.get("quote") or "").strip(),
+            target=str(payload.get("target") or "").strip(),
+            requirement=str(payload.get("requirement") or "").strip(),
+        )
+        return jsonify(data=record), 201
+
+    @blueprint.route("/api/career/evidence/<evidence_id>/withdraw", methods=["POST"])
+    @login_required
+    def career_evidence_withdraw(evidence_id):
+        owner = current_user()["username"]
+        payload = request.get_json(silent=True)
+        if payload is None:
+            payload = {}
+        if not isinstance(payload, dict):
+            raise CareerError("请求必须是 JSON 对象。")
+        result = withdraw_career_evidence(
+            owner,
+            evidence_id,
+            reason=str(payload.get("reason") or "").strip(),
+            status=str(payload.get("status") or "withdrawn").strip(),
+        )
+        return jsonify(data=result)
+
+    @blueprint.route("/api/career/revisions", methods=["GET"])
+    @login_required
+    def career_revisions_list():
+        owner = current_user()["username"]
+        revisions = list_decision_revisions(
+            owner,
+            goal_id=request.args.get("goal_id") or None,
+            confirmation_status=request.args.get("confirmation_status") or None,
+        )
+        return jsonify(data=revisions)
 
     return blueprint

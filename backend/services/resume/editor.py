@@ -279,25 +279,66 @@ def drafts():
     return jsonify(id=identifier, revision=1, document=document), 201
 
 
+def _ensure_history_table(conn):
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS resume_draft_revisions (
+            id TEXT PRIMARY KEY,
+            draft_id TEXT NOT NULL,
+            owner TEXT NOT NULL,
+            revision INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            document TEXT NOT NULL,
+            saved_at REAL NOT NULL
+        )"""
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS resume_draft_revisions_owner ON resume_draft_revisions(owner, draft_id, revision DESC)"
+    )
+
+
+def _load_revision_history(conn, owner, identifier, limit=20):
+    _ensure_history_table(conn)
+    rows = conn.execute(
+        "SELECT revision, title, document, saved_at FROM resume_draft_revisions "
+        "WHERE owner=? AND draft_id=? ORDER BY revision DESC LIMIT ?",
+        (owner, identifier, limit),
+    ).fetchall()
+    return [
+        {
+            "revision": row["revision"],
+            "title": row["title"],
+            "document": json.loads(row["document"]),
+            "saved_at": row["saved_at"],
+        }
+        for row in rows
+    ]
+
+
 @blueprint.route("/api/resume-editor/drafts/<identifier>", methods=["GET", "PUT", "DELETE"])
 @_login_required
 def draft(identifier):
     owner = _current_user()["username"]
     conn = db._get_conn()
-    record = conn.execute("SELECT document, revision FROM resume_drafts WHERE owner=? AND id=?",
+    record = conn.execute("SELECT title, document, revision, updated_at FROM resume_drafts WHERE owner=? AND id=?",
                           (owner, identifier)).fetchone()
     if not record:
         return jsonify(message="找不到这份简历。"), 404
     if request.method == "GET":
-        return jsonify(id=identifier, revision=record["revision"], document=json.loads(record["document"]))
+        payload_out = {"id": identifier, "revision": record["revision"], "document": json.loads(record["document"])}
+        if request.args.get("include_history") == "1":
+            payload_out["revision_history"] = _load_revision_history(conn, owner, identifier)
+        return jsonify(payload_out)
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict) or type(payload.get("revision")) is not int:
         return jsonify(message="简历版本号无效，请重新打开。"), 400
     revision = payload["revision"]
+    _ensure_history_table(conn)
     if request.method == "DELETE":
         with conn:
             result = conn.execute("DELETE FROM resume_drafts WHERE owner=? AND id=? AND revision=?",
                                   (owner, identifier, revision))
+            if result.rowcount:
+                conn.execute("DELETE FROM resume_draft_revisions WHERE owner=? AND draft_id=?", (owner, identifier))
         if not result.rowcount:
             return jsonify(message="这份简历在其他页面修改过，请重新打开。"), 409
         return jsonify(deleted=True)
@@ -306,14 +347,137 @@ def draft(identifier):
     except ValueError as exc:
         return jsonify(message=str(exc)), 400
     with conn:
-        result = conn.execute(
-            "UPDATE resume_drafts SET title=?, document=?, updated_at=?, revision=revision+1 "
-            "WHERE owner=? AND id=? AND revision=?",
-            (document["title"], json.dumps(document, ensure_ascii=False), time.time(), owner, identifier, revision),
-        )
-    if not result.rowcount:
+        saved = _save_draft_revision(conn, owner, identifier, revision, record, document)
+    if not saved:
         return jsonify(message="这份简历在其他页面修改过。请复制当前内容或重新打开后再保存。"), 409
     return jsonify(id=identifier, revision=revision + 1, document=document)
+
+
+def _save_draft_revision(conn, owner, identifier, revision, record, document):
+    result = conn.execute(
+        "UPDATE resume_drafts SET title=?, document=?, updated_at=?, revision=revision+1 "
+        "WHERE owner=? AND id=? AND revision=?",
+        (document["title"], json.dumps(document, ensure_ascii=False), time.time(), owner, identifier, revision),
+    )
+    if result.rowcount:
+        conn.execute(
+            "INSERT INTO resume_draft_revisions (id, draft_id, owner, revision, title, document, saved_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (uuid.uuid4().hex, identifier, owner, record["revision"], record["title"], record["document"], record["updated_at"]),
+        )
+    return bool(result.rowcount)
+
+
+@blueprint.get("/api/resume-editor/drafts/<identifier>/history")
+@_login_required
+def draft_history(identifier):
+    owner = _current_user()["username"]
+    conn = db._get_conn()
+    record = conn.execute("SELECT revision FROM resume_drafts WHERE owner=? AND id=?", (owner, identifier)).fetchone()
+    if not record:
+        return jsonify(message="找不到这份简历。"), 404
+    return jsonify(
+        id=identifier,
+        revision=record["revision"],
+        revision_history=_load_revision_history(conn, owner, identifier),
+    )
+
+
+@blueprint.post("/api/resume-editor/propose-from-evidence")
+@_login_required
+def propose_from_evidence():
+    owner = _current_user()["username"]
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(message="请求参数无效。"), 400
+    revision = payload.get("revision")
+    if revision is not None and (type(revision) is not int or not payload.get("evidence_id")):
+        return jsonify(message="请重新预览修改，再确认保存。"), 400
+    draft_id = str(payload.get("draft_id") or "").strip()
+    source_id = str(payload.get("source_id") or "").strip()
+    if not draft_id:
+        return jsonify(message="请指定要预览修改的简历草稿 draft_id。"), 400
+    conn = db._get_conn()
+    if revision is None:
+        return _resume_evidence_change(conn, owner, draft_id, source_id, payload)
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        return _resume_evidence_change(conn, owner, draft_id, source_id, payload)
+
+
+def _resume_evidence_change(conn, owner, draft_id, source_id, payload):
+    record = conn.execute(
+        "SELECT title, document, revision, updated_at FROM resume_drafts WHERE owner=? AND id=?", (owner, draft_id)
+    ).fetchone()
+    if not record:
+        return jsonify(message="找不到这份简历。"), 404
+    evidence = conn.execute(
+        """SELECT id, quote, requirement, verification_status
+           FROM career_evidence_refs WHERE owner=? AND source_type='growth_task' AND source_id=?
+           ORDER BY created_at DESC, id DESC LIMIT 1""",
+        (owner, source_id),
+    ).fetchone()
+    if not evidence or evidence["verification_status"] != "artifact_verified" or not evidence["quote"]:
+        return jsonify(message="找不到这项任务的有效职业证据，请先写回已核验的成果。"), 404
+    evidence_text = evidence["quote"]
+    requirement = evidence["requirement"]
+    target_section = str(payload.get("target_section") or "项目经历").strip()[:60] or "项目经历"
+    before_doc = json.loads(record["document"])
+    after_doc = json.loads(record["document"])
+    bullet = f"- {requirement}：{evidence_text}" if requirement else f"- {evidence_text}"
+    sections = after_doc.setdefault("sections", [])
+    matched = next((sec for sec in sections if str(sec.get("title") or "").strip() == target_section), None)
+    if matched is not None:
+        before_content = str(matched.get("content") or "")
+        if evidence_text in before_content:
+            after_content = before_content
+            added_lines = []
+        else:
+            after_content = f"{before_content.rstrip()}\n{bullet}" if before_content.strip() else bullet
+            added_lines = [bullet]
+        matched["content"] = after_content
+        change_type = "modify"
+    else:
+        before_content = ""
+        after_content = bullet
+        added_lines = [bullet]
+        sections.append({"title": target_section, "content": after_content})
+        change_type = "add_section"
+    changes = [{
+        "section": target_section,
+        "type": change_type,
+        "before": before_content,
+        "after": after_content,
+        "added_lines": added_lines,
+    }]
+    revision = payload.get("revision")
+    if revision is not None:
+        if revision != record["revision"] or payload["evidence_id"] != evidence["id"]:
+            return jsonify(message="简历或证据已更新，请重新预览。"), 409
+        if not added_lines:
+            return jsonify(id=draft_id, revision=revision, document=before_doc)
+        try:
+            document = clean_document(after_doc)
+        except ValueError as exc:
+            return jsonify(message=str(exc)), 400
+        _ensure_history_table(conn)
+        _save_draft_revision(conn, owner, draft_id, revision, record, document)
+        return jsonify(id=draft_id, revision=revision + 1, document=document)
+    return jsonify(
+        draft_id=draft_id,
+        revision=record["revision"],
+        target_section=target_section,
+        before=before_doc,
+        after=after_doc,
+        changes=changes,
+        evidence_source={
+            "source_id": source_id,
+            "evidence_id": evidence["id"],
+            "requirement": requirement,
+            "evidence_text": evidence_text,
+        },
+        requires_confirmation=True,
+    )
 
 
 @blueprint.post("/api/resume-editor/drafts/<identifier>/set-default")

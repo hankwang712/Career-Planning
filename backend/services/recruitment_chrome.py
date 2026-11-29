@@ -272,8 +272,6 @@ DRAFT_PLATFORM_CONFIG = {
     "boss": {
         "label": "BOSS 直聘",
         "prefixes": ("https://www.zhipin.com/",),
-        "chat_btn_selectors": "a.btn-startchat, button.btn-startchat, .btn-startchat, .op-btn-chat, a[ka*='chat']",
-        "chat_btn_pattern": r"(立即沟通|继续沟通|去沟通)",
         "input_selectors": [
             "#chat-input",
             ".chat-input[contenteditable=\"true\"]",
@@ -286,8 +284,6 @@ DRAFT_PLATFORM_CONFIG = {
     "zhilian": {
         "label": "智联招聘",
         "prefixes": ("https://www.zhaopin.com/", "https://xiaoyuan.zhaopin.com/", "https://jobs.zhaopin.com/"),
-        "chat_btn_selectors": "button, a, [role='button']",
-        "chat_btn_pattern": r"^(立即沟通|和TA聊聊|聊一聊|在线沟通|继续沟通)$",
         "input_selectors": [
             ".im-input [contenteditable=\"true\"]",
             ".chat-input [contenteditable=\"true\"]",
@@ -301,8 +297,6 @@ DRAFT_PLATFORM_CONFIG = {
     "51job": {
         "label": "前程无忧",
         "prefixes": ("https://jobs.51job.com/", "https://we.51job.com/", "https://search.51job.com/"),
-        "chat_btn_selectors": "button, a, [role='button']",
-        "chat_btn_pattern": r"^(立即沟通|聊一聊|和TA聊|在线沟通|继续沟通)$",
         "input_selectors": [
             ".chat-input [contenteditable=\"true\"]",
             ".im-editor [contenteditable=\"true\"]",
@@ -316,7 +310,7 @@ DRAFT_PLATFORM_CONFIG = {
 
 
 def open_platform_draft_chat(source, job_url, greeting_text):
-    """Open a BOSS/Zhilian/51job posting in local Chrome, enter chat, and fill greeting as a DRAFT (NEVER send)."""
+    """Open the posting and fill a visible composer without clicking any platform control."""
     cfg = DRAFT_PLATFORM_CONFIG.get(str(source or "").strip())
     if not cfg:
         return {"ok": False, "status": "unsupported_source", "message": "目前填入草稿仅支持 BOSS 直聘、智联招聘与前程无忧。"}
@@ -328,39 +322,24 @@ def open_platform_draft_chat(source, job_url, greeting_text):
         return {"ok": False, "status": "empty_greeting", "message": "该岗位尚未生成打招呼语，请先生成后再填入草稿。"}
 
     input_selectors_json = json.dumps(cfg["input_selectors"], ensure_ascii=True)
-    btn_selectors_json = json.dumps(cfg["chat_btn_selectors"], ensure_ascii=True)
-    btn_pattern_json = json.dumps(cfg["chat_btn_pattern"], ensure_ascii=True)
-
-    click_chat_js = (
-        "JSON.stringify((() => {"
-        "const visible = el => Boolean(el && el.getClientRects && el.getClientRects().length);"
-        f"const inputSels = {input_selectors_json};"
-        "for (const sel of inputSels) { const el = document.querySelector(sel); if (visible(el)) return { state: 'chat_ready', url: location.href }; }"
-        f"const re = new RegExp({btn_pattern_json});"
-        f"const btns = Array.from(document.querySelectorAll({btn_selectors_json}));"
-        "const btn = btns.find(el => visible(el) && re.test((el.innerText || el.textContent || '').trim().replace(/\\s+/g, '')));"
-        "if (btn) {"
-        "  const label = (btn.innerText || btn.textContent || '').trim();"
-        "  btn.click();"
-        "  return { state: 'clicked_chat', label, url: location.href };"
-        "}"
-        "return { state: 'waiting', url: location.href };"
-        "})())"
-    )
+    prefixes_json = json.dumps(cfg["prefixes"], ensure_ascii=True)
 
     fill_draft_js = (
         "JSON.stringify((() => {"
+        f"if (!{prefixes_json}.some(prefix => location.href.startsWith(prefix))) return {{filled: false}};"
         f"const text = {json.dumps(greeting, ensure_ascii=True)};"
         "const visible = el => Boolean(el && el.getClientRects && el.getClientRects().length);"
         f"const selectors = {input_selectors_json};"
         "let box = null;"
         "for (const sel of selectors) { const el = document.querySelector(sel); if (visible(el)) { box = el; break; } }"
         "if (!box) return { filled: false, url: location.href };"
+        "const contents = () => box.value ?? box.innerText ?? '';"
+        "if (contents().trim() && contents() !== text) return { filled: false, occupied: true, url: location.href };"
+        "if (contents() === text) return { filled: true, length: text.length, url: location.href };"
         "box.focus();"
         "if (box.tagName === 'TEXTAREA' || box.tagName === 'INPUT') {"
         "  box.value = text;"
         "  box.dispatchEvent(new Event('input', { bubbles: true }));"
-        "  box.dispatchEvent(new Event('change', { bubbles: true }));"
         "} else {"
         "  const sel = window.getSelection();"
         "  const range = document.createRange();"
@@ -371,7 +350,7 @@ def open_platform_draft_chat(source, job_url, greeting_text):
         "  if (!ok || !(box.innerText || '').trim()) { box.innerText = text; }"
         "  box.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));"
         "}"
-        "return { filled: true, length: (box.value || box.innerText || '').length, url: location.href };"
+        "return { filled: contents() === text, length: contents().length, url: location.href };"
         "})())"
     )
 
@@ -390,13 +369,12 @@ def open_platform_draft_chat(source, job_url, greeting_text):
             if not TAB_ID.fullmatch(identifier):
                 return {"ok": False, "status": "unavailable", "message": "Chrome 桥接返回了无效标签页 ID。"}
             tab = ChromeTab(client, identifier, source)
-            # Keep tab open intentionally so user can review & press Enter in Chrome!
+            # Keep the tab open for the user to review the draft.
             try:
                 tab.navigate(url, timeout=20)
             except httpx.TimeoutException:
                 pass
 
-            clicked = False
             deadline = monotonic() + 14
             while monotonic() < deadline:
                 try:
@@ -413,23 +391,18 @@ def open_platform_draft_chat(source, job_url, greeting_text):
                     return {"ok": False, "status": "not_logged_in",
                             "message": f"本机 Chrome 尚未登录{label}，请在打开的标签页登录后重试。",
                             "url": snap.get("url") or url}
-                if not clicked:
-                    res = tab.read(click_chat_js, timeout=4)
-                    if res.get("state") == "chat_ready":
-                        clicked = True
-                    elif res.get("state") == "clicked_chat":
-                        clicked = True
-                        sleep(1.2)
-                        continue
-                    else:
-                        sleep(0.7)
-                        continue
                 fill_res = tab.read(fill_draft_js, timeout=4)
+                if fill_res.get("occupied"):
+                    return {
+                        "ok": False, "status": "draft_occupied",
+                        "message": f"{label}输入框已有内容，已保留原草稿。",
+                        "url": fill_res.get("url") or url,
+                    }
                 if fill_res.get("filled"):
                     return {
                         "ok": True,
                         "status": "draft_filled",
-                        "message": f"已在{label}聊天框填入 {fill_res.get('length', len(greeting))} 字草稿（未发送）。请切换到 Chrome 核对并按 Enter 发送。",
+                        "message": f"已在{label}聊天框填入 {fill_res.get('length', len(greeting))} 字草稿，未发送。",
                         "url": fill_res.get("url") or url,
                     }
                 sleep(0.7)

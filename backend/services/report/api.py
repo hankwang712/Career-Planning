@@ -1,5 +1,6 @@
 """职业报告相关接口。"""
 
+import hashlib
 import io
 import json
 import os
@@ -7,6 +8,7 @@ import re
 import threading
 import time
 import uuid
+from datetime import date
 
 from flask import Blueprint, current_app, jsonify, request, send_file, url_for
 
@@ -119,7 +121,7 @@ def _extract_resume_targets(source):
 def _report_resume_sources(username, state):
     sources = []
     rows = db._get_conn().execute(
-        "SELECT id, title, document FROM resume_drafts WHERE owner=? ORDER BY updated_at DESC, id DESC",
+        "SELECT id, title, document FROM resume_drafts WHERE owner=? ORDER BY updated_at DESC, rowid DESC",
         (username,),
     )
     for row in rows:
@@ -157,6 +159,34 @@ def _report_resume_sources(username, state):
     return sources
 
 
+def _discovery_resume_source(state, discovery_experience="", *, require_selected=False):
+    discovery = state.get("career_discovery") if isinstance(state.get("career_discovery"), dict) else {}
+    selected = str(discovery.get("selected_title") or "").strip()
+    if require_selected and not selected:
+        return None
+    exp = str(discovery_experience or discovery.get("experience") or "").strip()
+    if not exp:
+        return None
+    qa_lines = []
+    for item in discovery.get("qa_history") or []:
+        if isinstance(item, dict) and str(item.get("answer") or "").strip():
+            qa_lines.append(f"- {item.get('question') or '补充'}：{str(item.get('answer')).strip()}")
+    parts = ["## 用户探索自述（暂无正式简历）", exp]
+    if qa_lines:
+        parts.append("## 探索补充回答\n" + "\n".join(qa_lines))
+    if selected:
+        parts.insert(0, f"求职意向：{selected}")
+    return {
+        "id": "discovery",
+        "draft_id": None,
+        "kind": "discovery",
+        "title": "用户探索自述（暂无正式简历）",
+        "target": selected,
+        "text": "\n\n".join(parts),
+        "path": "",
+    }
+
+
 def _report_resume_source(username, state, selected_id=None):
     sources = _report_resume_sources(username, state)
     if not sources:
@@ -175,7 +205,12 @@ def _report_resume_source(username, state, selected_id=None):
 def api_career_report_resume_source():
     username = _current_user()["username"]
     selected_id = str(request.args.get("source_id") or "").strip()
-    sources = _report_resume_sources(username, _load_user_state(username))
+    state = _load_user_state(username)
+    sources = _report_resume_sources(username, state)
+    if not sources:
+        fallback = _discovery_resume_source(state, require_selected=True)
+        if fallback:
+            sources = [fallback]
     if not sources:
         return jsonify(source=None, options=[])
     options = [
@@ -243,13 +278,16 @@ def api_career_report_generate_start():
             report_id = f"report-{uuid.uuid4().hex[:12]}"
             selected_source_id = str(payload.get("resume_source_id") or "").strip() or None
             source = _report_resume_source(username, state, selected_id=selected_source_id)
+            if not source and (not selected_source_id or selected_source_id == "discovery"):
+                source = _discovery_resume_source(state, payload.get("discovery_experience") or "")
             if not source:
                 msg = "所选简历不存在或已删除，请重新选择。" if selected_source_id else "请先到个人中心填写或导入简历并保存。"
                 return jsonify({"message": msg}), 400
-            if source["kind"] == "draft":
+            if source["kind"] in {"draft", "discovery"}:
                 profile_payload["agent_memory"]["resume_memory"] = {
                     "resume_source_text": source["text"],
                     "resume_text_char_count": len(source["text"]),
+                    **({"source_note": "用户探索自述（暂无正式简历）"} if source["kind"] == "discovery" else {}),
                 }
             workflow_request = dict(payload.get("workflow") or {})
             profile_payload["report_user_inputs"] = {key: workflow_request.get(key, "")
@@ -1196,3 +1234,456 @@ def api_career_report_export():
         as_attachment=True,
         download_name=f"{filename_stem}.docx",
     )
+
+
+def _infer_replan_trigger(payload):
+    explicit = str(payload.get("trigger_event") or "").strip()
+    if explicit:
+        return explicit[:120]
+    if payload.get("withdrawn_evidence_ids"):
+        return "evidence_withdrawn"
+    if payload.get("new_evidence"):
+        return "new_evidence"
+    if payload.get("feedback_events") or payload.get("include_real_feedback"):
+        return "feedback"
+    if payload.get("weekly_hours") is not None or payload.get("constraints"):
+        return "constraint_change"
+    return "manual_replan"
+
+
+def _plan_fingerprint(tracker, report_id):
+    keys = ("report_id", "plan_items", "weekly_hours", "plan_version", "review_date")
+    baseline = {key: tracker.get(key) for key in keys}
+    baseline["current_report_id"] = report_id
+    return hashlib.sha256(json.dumps(baseline, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def _plan_review(payload, tracker, plan_items):
+    schedule = payload.get("review_date")
+    if schedule is not None:
+        try:
+            schedule = date.fromisoformat(schedule).isoformat()
+        except (TypeError, ValueError) as exc:
+            raise ValueError("请选择有效的复核日期。") from exc
+    change = payload.get("job_change")
+    if change is not None:
+        if not isinstance(change, dict):
+            raise ValueError("请填写要核对的新岗位要求。")
+        task_id = str(change.get("task_id") or "").strip()
+        requirement = str(change.get("requirement") or "").strip()[:1000]
+        item = next((item for item in plan_items if isinstance(item, dict) and item.get("id") == task_id), None)
+        if not task_id or not requirement or item is None:
+            raise ValueError("请选择现有任务并填写新岗位要求。")
+        return schedule, {
+            "task_id": task_id, "requirement": requirement, "source": "user_reported",
+            "previous_requirement": str(item.get("requirement") or ""),
+            "target": str(item.get("target") or tracker.get("focus_role_name") or ""),
+        }
+    if payload.get("review_due"):
+        due_date = str(tracker.get("review_date") or "")
+        if not due_date or due_date > date.today().isoformat():
+            raise ValueError("复核日期尚未到达。")
+        return schedule, {"due_date": due_date, "source": "user_schedule"}
+    return schedule, None
+
+
+@blueprint.route("/api/career-report/plan/replan", methods=["POST"])
+@_login_required
+def api_career_report_plan_replan():
+    from services.career import record_decision_revision
+    from services.recruitment_pipeline import planning_outcome_context
+    from services.report.planning import replan_active_plan
+
+    username = _current_user()["username"]
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"message": "请求必须是有效的 JSON 对象。"}), 400
+
+    state = _load_user_state(username)
+    report_state = state.get("career_report") if isinstance(state.get("career_report"), dict) else {}
+    tracker = report_state.get("tracker") if isinstance(report_state.get("tracker"), dict) else {}
+    plan_items = tracker.get("plan_items") if isinstance(tracker.get("plan_items"), list) else []
+
+    feedback_events = payload.get("feedback_events") if isinstance(payload.get("feedback_events"), list) else None
+    if payload.get("include_real_feedback"):
+        real_outcomes = planning_outcome_context(username)
+        feedback_events = [*(feedback_events or []), *real_outcomes]
+
+    try:
+        schedule, review = _plan_review(payload, tracker, plan_items)
+        conn = db._get_conn()
+        submitted = payload.get("new_evidence") or []
+        if isinstance(submitted, dict):
+            submitted = [submitted]
+        invalidated = payload.get("withdrawn_evidence_ids") or []
+        if not isinstance(submitted, list) or not isinstance(invalidated, list):
+            raise ValueError("证据引用格式无效。")
+        new_evidence = []
+        for entry in submitted:
+            if not isinstance(entry, dict):
+                raise ValueError("请引用已保存的职业证据。")
+            evidence_id = str(entry.get("id") or entry.get("evidence_id") or "")
+            ref = conn.execute(
+                "SELECT id, requirement, verification_status FROM career_evidence_refs "
+                "WHERE owner=? AND id=? AND verification_status IN ('artifact_verified','self_reported')",
+                (username, evidence_id),
+            ).fetchone()
+            if not ref:
+                raise ValueError("有证据不可用或不属于当前工作台。")
+            new_evidence.append(dict(ref))
+        for evidence_id in invalidated:
+            ref = conn.execute(
+                "SELECT 1 FROM career_evidence_refs WHERE owner=? AND id=? "
+                "AND verification_status IN ('withdrawn','expired')",
+                (username, str(evidence_id)),
+            ).fetchone()
+            if not ref:
+                raise ValueError("有证据尚未撤回、尚未过期或不属于当前工作台。")
+        result = replan_active_plan(
+            plan_items,
+            weekly_hours=payload.get("weekly_hours"),
+            constraints=payload.get("constraints") if isinstance(payload.get("constraints"), dict) else None,
+            new_evidence=new_evidence,
+            withdrawn_evidence_ids=invalidated,
+            feedback_events=feedback_events,
+            review=review,
+        )
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
+
+    old_version = int(tracker.get("plan_version") or 1)
+    new_version = old_version + 1
+    trigger_event = (
+        ("job_requirements_changed" if review.get("task_id") else "review_due") if review
+        else "review_scheduled" if schedule else _infer_replan_trigger(payload)
+    )
+    goal_id = str(payload.get("goal_id") or tracker.get("report_id") or report_state.get("report_id") or "").strip()
+    evidence_ids = [ref["id"] for ref in new_evidence] + [str(key) for key in invalidated]
+    reason = result["reason"]
+    if schedule:
+        reason = f"将计划复核设为 {schedule}。" + (reason if review or result["changed_count"] else "")
+    diff = {**result["diff"], "review": review, "review_date": schedule}
+
+    revision = record_decision_revision(
+        username,
+        goal_id=goal_id,
+        old_version=old_version,
+        new_version=new_version,
+        trigger_event=trigger_event,
+        reason=reason,
+        evidence_ids=list(dict.fromkeys(evidence_ids)),
+        diff={
+            **diff,
+            "base_fingerprint": _plan_fingerprint(tracker, report_state.get("report_id")),
+            "proposed_items": result["proposed_items"],
+            "weekly_hours": result["weekly_hours"],
+            "total_active_hours": result["total_active_hours"],
+            "untouched_count": result["untouched_count"],
+        },
+        confirmation_status="proposed",
+    )
+    return jsonify({
+        "revision_id": revision["id"],
+        "confirmation_status": revision["confirmation_status"],
+        "old_version": old_version,
+        "new_version": new_version,
+        "trigger_event": trigger_event,
+        "diff": diff,
+        "reason": reason,
+        "proposed_items": result["proposed_items"],
+        "weekly_hours": result["weekly_hours"],
+        "total_active_hours": result["total_active_hours"],
+        "untouched_count": result["untouched_count"],
+    })
+
+
+@blueprint.route("/api/career-report/plan/replan/<revision_id>/confirm", methods=["POST"])
+@_login_required
+def api_career_report_plan_replan_confirm(revision_id):
+    from services.career import confirm_decision_revision, get_decision_revision, now
+    from services.report.tracker import _refresh_tracker_progress
+
+    username = _current_user()["username"]
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return jsonify({"message": "请求必须是有效的 JSON 对象。"}), 400
+    status = str(payload.get("status") or payload.get("decision") or "confirmed").strip().lower()
+    if status not in {"confirmed", "rejected"}:
+        return jsonify({"message": "确认状态仅支持 confirmed 或 rejected。"}), 400
+
+    applied_tracker = None
+    conn = db._get_conn()
+    with APP_DATA_LOCK, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        revision = get_decision_revision(username, revision_id, conn=conn)
+        if not revision:
+            return jsonify({"message": "未找到对应的计划调整提案。"}), 404
+        if revision["confirmation_status"] != "proposed":
+            return jsonify({"message": "该调整提案已处理，无需重复确认。"}), 409
+        if status == "confirmed":
+            diff = revision["diff"]
+            state = db.load_user_state(username)
+            report_state = state.get("career_report") if isinstance(state.get("career_report"), dict) else empty_report_state()
+            tracker = report_state.get("tracker") if isinstance(report_state.get("tracker"), dict) else {}
+            base = diff.get("base_fingerprint")
+            if revision["old_version"] != int(tracker.get("plan_version") or 1) or (
+                base and base != _plan_fingerprint(tracker, report_state.get("report_id"))
+            ):
+                return jsonify({"message": "计划已更新，请重新生成调整方案。"}), 409
+            if isinstance(diff.get("proposed_items"), list):
+                tracker["plan_items"] = diff["proposed_items"]
+            if diff.get("weekly_hours") is not None:
+                tracker["weekly_hours"] = diff["weekly_hours"]
+            review = diff.get("review") or {}
+            if diff.get("review_date") is not None or review.get("due_date"):
+                tracker["review_date"] = diff.get("review_date") or ""
+            if review.get("target") and review.get("previous_requirement"):
+                conn.execute(
+                    """UPDATE career_findings SET needs_review=1, review_reason=?, updated_at=?
+                       WHERE owner=? AND target=? AND requirement=?""",
+                    ("用户报告岗位要求变化：" + review["requirement"], now(),
+                     username, review["target"], review["previous_requirement"]),
+                )
+            tracker["plan_version"] = revision["new_version"]
+            _refresh_tracker_progress(tracker)
+            report_state["tracker"] = tracker
+            state["career_report"] = report_state
+            db.save_user_state(username, state, conn=conn)
+            applied_tracker = tracker
+        updated = confirm_decision_revision(username, revision_id, status=status, conn=conn)
+
+    return jsonify({
+        "revision_id": updated["id"],
+        "confirmation_status": updated["confirmation_status"],
+        "confirmed_at": updated["confirmed_at"],
+        "old_version": updated["old_version"],
+        "new_version": updated["new_version"],
+        "applied": status == "confirmed",
+        "tracker": applied_tracker,
+    })
+
+
+@blueprint.route("/api/career-report/workspace-summary", methods=["GET"])
+@_login_required
+def api_career_report_workspace_summary():
+    from services.career import (
+        list_career_evidence,
+        list_career_findings,
+        list_decision_revisions,
+    )
+    from services.recruitment_pipeline import planning_outcome_context
+
+    username = _current_user()["username"]
+    state = _load_user_state(username)
+    report_state = state.get("career_report") if isinstance(state.get("career_report"), dict) else {}
+    tracker = report_state.get("tracker") if isinstance(report_state.get("tracker"), dict) else {}
+    discovery = state.get("career_discovery") if isinstance(state.get("career_discovery"), dict) else {}
+    bundle = _read_career_report_bundle(username)
+    bundle_meta = bundle.get("meta") if isinstance(bundle, dict) and isinstance(bundle.get("meta"), dict) else {}
+
+    conn = db._get_conn()
+    goal_row = conn.execute(
+        "SELECT id, title, status, constraints_json, version FROM career_goals WHERE owner=? AND status='active' ORDER BY updated_at DESC LIMIT 1",
+        (username,),
+    ).fetchone()
+    goal_constraints = {}
+    if goal_row and goal_row["constraints_json"]:
+        try:
+            parsed_c = json.loads(goal_row["constraints_json"])
+            if isinstance(parsed_c, dict):
+                goal_constraints = parsed_c
+        except (TypeError, ValueError):
+            goal_constraints = {}
+
+    current_goal = (
+        (str(goal_row["title"]).strip() if goal_row else "")
+        or str(discovery.get("selected_title") or "").strip()
+        or str(bundle_meta.get("focus_role_name") or "").strip()
+        or str(tracker.get("focus_role_name") or "").strip()
+    )
+
+    weekly_hours = tracker.get("weekly_hours")
+    if weekly_hours is None:
+        weekly_hours = (discovery.get("constraints") or {}).get("weekly_hours")
+    if weekly_hours is None:
+        weekly_hours = goal_constraints.get("weekly_hours")
+
+    findings = list_career_findings(username, limit=20)
+    evidence_refs = list_career_evidence(username, limit=20)
+    pending_revisions_raw = list_decision_revisions(username, confirmation_status="proposed", limit=5)
+    outcomes = planning_outcome_context(username)
+    plan_items = tracker.get("plan_items") if isinstance(tracker.get("plan_items"), list) else []
+
+    last_finding = None
+    if findings:
+        top = findings[0]
+        last_finding = {
+            "id": top["id"],
+            "target": top["target"],
+            "requirement": top["requirement"],
+            "capability_status": top["capability_status"],
+            "rationale": top["rationale"],
+            "needs_review": top["needs_review"],
+            "review_reason": top["review_reason"],
+            "updated_at": top["updated_at"],
+        }
+    elif discovery.get("directions"):
+        first_dir = discovery["directions"][0] if isinstance(discovery["directions"][0], dict) else {}
+        if first_dir:
+            last_finding = {
+                "target": str(first_dir.get("title") or ""),
+                "requirement": "",
+                "capability_status": str(first_dir.get("status") or "exploratory"),
+                "rationale": str(first_dir.get("rationale") or first_dir.get("reason") or ""),
+                "needs_review": False,
+                "review_reason": "",
+            }
+
+    recent_completed_artifacts = []
+    for item in plan_items:
+        if not isinstance(item, dict):
+            continue
+        if item.get("status") == "done" and (item.get("evidence") or item.get("evidence_status") == "artifact_verified"):
+            recent_completed_artifacts.append({
+                "id": str(item.get("id") or ""),
+                "title": str(item.get("title") or ""),
+                "source_type": str(item.get("source_type") or "plan_task"),
+                "verification_status": str(item.get("evidence_status") or "self_reported"),
+                "completed_at": str(item.get("completed_at") or item.get("updated_at") or ""),
+            })
+    for ref in evidence_refs:
+        if ref.get("verification_status") == "artifact_verified":
+            recent_completed_artifacts.append({
+                "id": ref["id"],
+                "title": ref.get("requirement") or ref.get("target") or ref.get("source_type"),
+                "source_type": ref.get("source_type"),
+                "verification_status": "artifact_verified",
+                "quote": str(ref.get("quote") or "")[:160],
+                "updated_at": ref.get("updated_at") or "",
+            })
+    recent_completed_artifacts = recent_completed_artifacts[:5]
+
+    unverified_items = []
+    for f in findings:
+        if f.get("needs_review") or f.get("capability_status") in {"evidence_missing", "partial", "unknown"}:
+            unverified_items.append({
+                "kind": "finding",
+                "id": f["id"],
+                "title": f["requirement"],
+                "target": f["target"],
+                "status": "needs_review" if f.get("needs_review") else f["capability_status"],
+                "reason": f.get("review_reason") or f.get("rationale") or "",
+            })
+    for item in plan_items:
+        if not isinstance(item, dict):
+            continue
+        if item.get("needs_review"):
+            unverified_items.append({
+                "kind": "task",
+                "id": str(item.get("id") or ""),
+                "title": str(item.get("title") or ""),
+                "status": "needs_review",
+                "reason": str(item.get("review_reason") or ""),
+            })
+        elif item.get("status") != "done" and not item.get("deferred") and item.get("evidence_status") in {"missing", "self_reported", "unverified"}:
+            unverified_items.append({
+                "kind": "task",
+                "id": str(item.get("id") or ""),
+                "title": str(item.get("title") or ""),
+                "status": str(item.get("evidence_status") or "missing"),
+                "reason": str(item.get("requirement") or ""),
+            })
+    unverified_items = unverified_items[:5]
+
+    pending_revisions = [
+        {
+            "id": rev["id"],
+            "trigger_event": rev["trigger_event"],
+            "reason": rev["reason"],
+            "old_version": rev["old_version"],
+            "new_version": rev["new_version"],
+            "weekly_hours": (rev.get("diff") or {}).get("weekly_hours"),
+            "diff": {key: rev["diff"].get(key) for key in ("needs_review", "feedback_notes", "review", "review_date")},
+            "created_at": rev["created_at"],
+        }
+        for rev in pending_revisions_raw
+    ]
+
+    next_steps = []
+    if pending_revisions:
+        top_rev = pending_revisions[0]
+        next_steps.append({
+            "action_type": "confirm_revision",
+            "title": f"确认计划调整（v{top_rev['old_version']} → v{top_rev['new_version']}）",
+            "reason": top_rev["reason"],
+            "revision_id": top_rev["id"],
+            "target_section": "report",
+        })
+    for item in plan_items:
+        if len(next_steps) >= 2:
+            break
+        if not isinstance(item, dict):
+            continue
+        if item.get("status") == "done" or item.get("deferred"):
+            continue
+        is_interview = item.get("source_type") == "mock_interview"
+        next_steps.append({
+            "action_type": "mock_interview" if is_interview else "plan_task",
+            "item_id": str(item.get("id") or ""),
+            "title": str(item.get("title") or ""),
+            "hours": item.get("hours"),
+            "status": str(item.get("status") or "pending"),
+            "needs_review": bool(item.get("needs_review")),
+            "target_section": "mock-interview" if is_interview else "report",
+            "url": f"/?session={item.get('source_session') or ''}#mock-interview" if is_interview else "",
+        })
+    if len(next_steps) < 2 and str(report_state.get("status") or "") in {"waiting_input", "waiting_review"}:
+        next_steps.append({
+            "action_type": "report_review",
+            "title": "确认职业规划方向与时间安排",
+            "target_section": "report",
+        })
+    if len(next_steps) < 2 and isinstance(discovery.get("directions"), list) and discovery["directions"]:
+        first_dir = discovery["directions"][0] if isinstance(discovery["directions"][0], dict) else {}
+        task_title = str(first_dir.get("task") or first_dir.get("title") or "查看候选方向尝试任务")
+        next_steps.append({
+            "action_type": "discovery",
+            "title": task_title,
+            "hours": first_dir.get("hours"),
+            "target_section": "discovery",
+        })
+    next_steps = next_steps[:2]
+
+    has_active_progress = bool(
+        current_goal
+        or plan_items
+        or findings
+        or evidence_refs
+        or pending_revisions
+        or (isinstance(discovery.get("directions"), list) and discovery["directions"])
+        or str(report_state.get("status") or "") in {"waiting_input", "waiting_review"}
+        or outcomes
+    )
+
+    response = jsonify({
+        "current_goal": current_goal,
+        "weekly_hours": weekly_hours,
+        "last_finding": last_finding,
+        "recent_completed_artifacts": recent_completed_artifacts,
+        "unverified_items": unverified_items,
+        "pending_revisions": pending_revisions,
+        "next_steps": next_steps,
+        "has_active_progress": has_active_progress,
+        "plan_version": int(tracker.get("plan_version") or 1),
+        "review_date": str(tracker.get("review_date") or ""),
+        "review_due": bool(tracker.get("review_date") and tracker["review_date"] <= date.today().isoformat()),
+        "reviewable_tasks": [
+            {"id": item["id"], "title": item.get("title") or item["id"]}
+            for item in plan_items if isinstance(item, dict) and item.get("id")
+        ],
+        "report_status": str(report_state.get("status") or ""),
+        "discovery_deferred": bool(discovery.get("deferred")),
+        "application_outcomes_count": len(outcomes),
+    })
+    response.headers["Cache-Control"] = "no-store"
+    return response

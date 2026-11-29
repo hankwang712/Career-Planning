@@ -22,9 +22,10 @@
         <section id="reportResumeNotice" class="report-resume-notice report-wizard-stage" aria-labelledby="reportResumeNoticeTitle">
             <div>
                 <h3 id="reportResumeNoticeTitle" aria-live="polite">正在检查简历</h3>
-                <p id="reportResumeNoticeDetail">规划报告使用个人中心保存的简历。</p>
+                <p id="reportResumeNoticeDetail">规划报告可使用已保存简历，或先通过职业探索确认方向后直接启动。</p>
             </div>
             <a id="reportResumeEditorLink" href="{{ url_for('resume_editor.index', from_report=1) }}" class="report-launch-primary" hidden>前往我的简历 <span aria-hidden="true">→</span></a>
+            <button id="reportResumeDiscoveryBtn" type="button" class="report-launch-secondary" data-open-discovery>先探索方向</button>
             <button id="reportResumeRetry" type="button" class="report-launch-secondary" onclick="refreshReportResumePanel()" hidden>重试</button>
         </section>
 
@@ -122,6 +123,7 @@
                         </div>
                         <select id="reportResumeSourceSelect" class="report-resume-select" aria-label="选择用于本次分析的简历" hidden></select>
                         <p id="reportResumeSourceLabel"></p>
+                        <p id="reportDiscoverySourceNote" class="report-discovery-note" hidden>当前基于职业探索自述启动分析（暂无正式简历）。</p>
                     </div>
                     <button id="reportStageStart" type="submit" class="report-launch-primary">启动多智能体 <span aria-hidden="true">↗</span></button>
                 </div>

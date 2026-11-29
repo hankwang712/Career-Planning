@@ -1152,3 +1152,683 @@ def test_career_decision_and_action_planning_make_inputs_compact_unusable_job_so
     assert "requirement_evidence" not in ap_payload["sources"][1]
     assert "findings" not in ap_payload["target"]
     assert "evidence_quotes" not in ap_payload["recruitment_context"]["findings"][0]
+
+
+# ==============================================================================
+# Phase 4A: AgentHarness Core Upgrades Verification
+# ==============================================================================
+def test_phase4a_waiting_user_input_and_resume_sync_and_async(tmp_path: Path):
+    import asyncio
+
+    # Sync flow: tool returns needs_input -> pause -> resume_user_input -> remaining calls + finish
+    post_input_calls: list[str] = []
+
+    def sync_brain(turn: int, messages: list[dict[str, Any]], _tools: list[dict[str, Any]]) -> ModelTurn:
+        if turn == 0:
+            return ModelTurn(
+                tool_calls=[
+                    ToolCallRequest(name="ask_missing_city", arguments={}),
+                    ToolCallRequest(name="record_after_input", arguments={"tag": "after"}),
+                ]
+            )
+        assert any("杭州" in str(m.get("content", "")) for m in messages if m.get("role") == "user")
+        return ModelTurn(content="已根据用户补充的意向城市（杭州）完成规划。")
+
+    harness = AgentHarness(
+        model=ScriptedModel(sync_brain),
+        system_prompt="测试 waiting_user_input",
+        workspace_dir=tmp_path / "sync_input",
+        enable_todo=False,
+    )
+    harness.registry.register(
+        ToolSpec(
+            name="ask_missing_city",
+            description="Request missing city",
+            risk_level="local_write",
+            handler=lambda: Observation(
+                ok=False,
+                status="needs_input",
+                summary="缺少目标城市",
+                data={"prompt": "请补充你的目标求职城市"},
+            ),
+        )
+    )
+    harness.registry.register(
+        ToolSpec(
+            name="record_after_input",
+            description="Follow-up tool after input",
+            risk_level="local_write",
+            handler=lambda tag: (post_input_calls.append(tag) or Observation(ok=True, status="ok", summary=f"recorded {tag}")),
+        )
+    )
+    try:
+        with pytest.raises(ValueError):
+            harness.resume_user_input("premature")
+
+        paused = harness.run("帮我规划求职路线")
+        assert paused.status == "waiting_user_input"
+        assert paused.pending_user_prompt == "请补充你的目标求职城市"
+        assert post_input_calls == []
+        assert any(ev.kind == "user_input_requested" for ev in paused.events)
+
+        resumed = harness.resume_user_input("意向城市：杭州", extra_context={"city": "杭州"})
+        assert resumed.status == "succeeded"
+        assert resumed.pending_user_prompt is None
+        assert post_input_calls == ["after"]
+        assert "杭州" in resumed.final_answer
+        assert any(ev.kind == "user_input_received" for ev in resumed.events)
+    finally:
+        harness.close()
+
+    # Async flow: arun -> waiting_user_input -> aresume_user_input
+    def async_brain(turn: int, messages: list[dict[str, Any]], _tools: list[dict[str, Any]]) -> ModelTurn:
+        if turn == 0:
+            return ModelTurn(tool_calls=[ToolCallRequest(name="async_ask", arguments={})])
+        assert any("每周10小时" in str(m.get("content", "")) for m in messages if m.get("role") == "user")
+        return ModelTurn(content="异步恢复成功：每周10小时。")
+
+    aharness = AgentHarness(
+        model=ScriptedModel(async_brain),
+        system_prompt="测试 async waiting_user_input",
+        workspace_dir=tmp_path / "async_input",
+        enable_todo=False,
+    )
+
+    async def _async_ask() -> Observation:
+        await asyncio.sleep(0.01)
+        return Observation(ok=False, status="needs_input", summary="缺少时间预算", data={"question": "每周可投入多少小时？"})
+
+    aharness.registry.register(ToolSpec(name="async_ask", description="Async ask", risk_level="local_write", handler=_async_ask))
+    try:
+        async def _run_async():
+            p = await aharness.arun("制定异步计划")
+            assert p.status == "waiting_user_input"
+            assert p.pending_user_prompt == "每周可投入多少小时？"
+            return await aharness.aresume_user_input("每周10小时")
+
+        ares = asyncio.run(_run_async())
+        assert ares.status == "succeeded"
+        assert "每周10小时" in ares.final_answer
+    finally:
+        aharness.close()
+
+
+def test_phase4a_sqlite_checkpoint_durable_restore_approval_and_idempotency(tmp_path: Path):
+    from backend.advisor.harness import FenceViolationError, SqliteCheckpointStore
+
+    db_path = tmp_path / "checkpoints.sqlite3"
+    store = SqliteCheckpointStore(db_path)
+    side_effect_runs = {"idempotent": 0, "gated": 0}
+
+    def register_tools(reg: ToolRegistry) -> None:
+        def _idempotent_write(doc_id: str) -> Observation:
+            side_effect_runs["idempotent"] += 1
+            return Observation(ok=True, status="ok", summary=f"Wrote {doc_id}", data={"doc_id": doc_id, "run": side_effect_runs["idempotent"]})
+
+        def _gated_publish(target: str) -> Observation:
+            side_effect_runs["gated"] += 1
+            return Observation(ok=True, status="ok", summary=f"Published {target}", data={"target": target})
+
+        reg.register(ToolSpec(name="idempotent_write", description="Idempotent write", risk_level="local_write", idempotent=True, handler=_idempotent_write))
+        reg.register(ToolSpec(name="gated_publish", description="Requires approval", risk_level="approval_required", handler=_gated_publish))
+
+    def brain1(turn: int, _messages: list[dict[str, Any]], _tools: list[dict[str, Any]]) -> ModelTurn:
+        if turn == 0:
+            return ModelTurn(
+                tool_calls=[
+                    ToolCallRequest(name="idempotent_write", arguments={"doc_id": "plan_v1"}),
+                    ToolCallRequest(name="gated_publish", arguments={"target": "AI应用工程师"}),
+                ]
+            )
+        return ModelTurn(content="should not reach before pause")
+
+    h1 = AgentHarness(
+        model=ScriptedModel(brain1),
+        system_prompt="持久化测试",
+        workspace_dir=tmp_path / "ws",
+        owner="alice",
+        checkpoint_store=store,
+        run_id="run_durable_001",
+        enable_todo=False,
+    )
+    register_tools(h1.registry)
+    try:
+        paused = h1.run("写草稿并发布")
+        assert paused.status == "waiting_approval"
+        assert paused.pending_approval_id is not None
+        assert side_effect_runs == {"idempotent": 1, "gated": 0}
+        approval_id = paused.pending_approval_id
+    finally:
+        h1.close()
+
+    # Cross-owner restore must be blocked by WorkspaceFence
+    with pytest.raises(FenceViolationError):
+        AgentHarness(
+            model=ScriptedModel(lambda t, m, tools: ModelTurn(content="no")),
+            system_prompt="跨租户非法恢复",
+            workspace_dir=tmp_path / "ws",
+            owner="bob",
+            checkpoint_store=store,
+            run_id="run_durable_001",
+            enable_todo=False,
+        )
+
+    # Fresh AgentHarness instance restores ApprovalGate + idempotency cache from SQLite
+    def brain2(turn: int, messages: list[dict[str, Any]], _tools: list[dict[str, Any]]) -> ModelTurn:
+        if turn == 0:
+            # Re-invoking the idempotent tool must reuse cached result with ZERO duplicate side effects!
+            return ModelTurn(tool_calls=[ToolCallRequest(name="idempotent_write", arguments={"doc_id": "plan_v1"})])
+        last = _last_tool_payload(messages)
+        assert "reused_idempotent_result" in (last.get("warnings") or [])
+        return ModelTurn(content="重启后无重复副作用且审批恢复成功。")
+
+    h2 = AgentHarness(
+        model=ScriptedModel(brain2),
+        system_prompt="持久化测试",
+        workspace_dir=tmp_path / "ws",
+        owner="alice",
+        checkpoint_store=store,
+        run_id="run_durable_001",
+        enable_todo=False,
+    )
+    register_tools(h2.registry)
+    try:
+        assert h2.approvals.get(approval_id) is not None
+        resumed = h2.resume_approval(approval_id, decision="approved", note="确认发布")
+        assert resumed.status == "succeeded"
+        assert side_effect_runs == {"idempotent": 1, "gated": 1}
+        assert store.load("run_durable_001").status == "succeeded"
+    finally:
+        h2.close()
+
+
+def test_phase4a_tool_registry_owner_and_version_scoped_cache(tmp_path: Path):
+    calls = {"count": 0}
+
+    def _compute(x: int) -> Observation:
+        calls["count"] += 1
+        return Observation(ok=True, status="ok", summary=f"v={x}", data={"x": x, "call": calls["count"]})
+
+    reg_alice = ToolRegistry(fence=WorkspaceFence(workspace_root=tmp_path, owner="alice"), input_version="in_v1", rule_version="rule_v1")
+    reg_alice.register(ToolSpec(name="compute", description="Compute", idempotent=True, handler=_compute))
+
+    # Same args -> cache hit
+    r1 = reg_alice.execute("compute", {"x": 10})
+    r2 = reg_alice.execute("compute", {"x": 10})
+    assert calls["count"] == 1
+    assert "reused_idempotent_result" in r2.warnings
+
+    # Cache key changes when input_version, rule_version, or owner changes
+    k_base = reg_alice._cache_key("compute", {"x": 10})
+    k_iv2 = reg_alice._cache_key("compute", {"x": 10}, input_version="in_v2")
+    k_rv2 = reg_alice._cache_key("compute", {"x": 10}, rule_version="rule_v2")
+    reg_bob = ToolRegistry(fence=WorkspaceFence(workspace_root=tmp_path, owner="bob"), input_version="in_v1", rule_version="rule_v1")
+    reg_bob.register(ToolSpec(name="compute", description="Compute", idempotent=True, handler=_compute))
+    k_bob = reg_bob._cache_key("compute", {"x": 10})
+    assert len({k_base, k_iv2, k_rv2, k_bob}) == 4
+
+    # Bumping registry input_version forces recomputation
+    reg_alice.input_version = "in_v2"
+    r3 = reg_alice.execute("compute", {"x": 10})
+    assert calls["count"] == 2 and r3.data["call"] == 2
+
+    # Export/import enforces strict owner isolation
+    exported = reg_alice.export_cache()
+    assert len(exported) == 2
+    assert reg_bob.import_cache(exported) == 0
+
+    reg_alice2 = ToolRegistry(fence=WorkspaceFence(workspace_root=tmp_path, owner="alice"), input_version="in_v2", rule_version="rule_v1")
+    reg_alice2.register(ToolSpec(name="compute", description="Compute", idempotent=True, handler=_compute))
+    assert reg_alice2.import_cache(exported) == 2
+    r4 = reg_alice2.execute("compute", {"x": 10})
+    assert calls["count"] == 2 and "reused_idempotent_result" in r4.warnings
+
+    # Scoped invalidation by input_version
+    removed = reg_alice2.invalidate_cache(input_version="in_v1")
+    assert removed == 1
+    assert len(reg_alice2.export_cache()) == 1
+    assert reg_alice2.invalidate_cache() == 1
+    assert len(reg_alice2.export_cache()) == 0
+
+
+def test_phase4a_parallel_readonly_batch_and_sequential_side_effects(tmp_path: Path):
+    import asyncio
+    import threading
+
+    # Sync parallel readonly + sequential local_write
+    active_lock = threading.Lock()
+    state = {"ro_active": 0, "ro_max_concurrent": 0, "write_active": 0, "write_max_concurrent": 0, "write_order": []}
+
+    def _ro_tool(idx: int) -> Observation:
+        with active_lock:
+            state["ro_active"] += 1
+            state["ro_max_concurrent"] = max(state["ro_max_concurrent"], state["ro_active"])
+        time.sleep(0.06)
+        with active_lock:
+            state["ro_active"] -= 1
+        return Observation(ok=True, status="ok", summary=f"ro-{idx}", data={"idx": idx})
+
+    def _write_tool(step: str) -> Observation:
+        with active_lock:
+            state["write_active"] += 1
+            state["write_max_concurrent"] = max(state["write_max_concurrent"], state["write_active"])
+        time.sleep(0.02)
+        state["write_order"].append(step)
+        with active_lock:
+            state["write_active"] -= 1
+        return Observation(ok=True, status="ok", summary=f"write-{step}", data={"step": step})
+
+    def brain(turn: int, messages: list[dict[str, Any]], _tools: list[dict[str, Any]]) -> ModelTurn:
+        if turn == 0:
+            return ModelTurn(
+                tool_calls=[
+                    ToolCallRequest(name="ro_read", arguments={"idx": 1}),
+                    ToolCallRequest(name="ro_read", arguments={"idx": 2}),
+                    ToolCallRequest(name="ro_read", arguments={"idx": 3}),
+                    ToolCallRequest(name="seq_write", arguments={"step": "A"}),
+                    ToolCallRequest(name="seq_write", arguments={"step": "B"}),
+                ]
+            )
+        tool_msgs = [json.loads(m["content"])["summary"] for m in messages if m.get("role") == "tool"]
+        assert tool_msgs == ["ro-1", "ro-2", "ro-3", "write-A", "write-B"]
+        return ModelTurn(content="并行只读 + 串行写入顺序正确。")
+
+    harness = AgentHarness(
+        model=ScriptedModel(brain),
+        system_prompt="并行只读测试",
+        workspace_dir=tmp_path / "par_sync",
+        enable_todo=False,
+    )
+    harness.registry.register(ToolSpec(name="ro_read", description="Readonly", risk_level="readonly", handler=_ro_tool))
+    harness.registry.register(ToolSpec(name="seq_write", description="Write", risk_level="local_write", handler=_write_tool))
+    try:
+        res = harness.run("并发读取后串行写入")
+        assert res.status == "succeeded"
+        assert state["ro_max_concurrent"] >= 2
+        assert state["write_max_concurrent"] == 1
+        assert state["write_order"] == ["A", "B"]
+        assert any(ev.kind == "tool_started" and ev.detail.get("parallel") is True for ev in res.events)
+    finally:
+        harness.close()
+
+    # Async parallel readonly via asyncio.gather
+    async_state = {"active": 0, "max_concurrent": 0}
+
+    async def _async_ro(idx: int) -> Observation:
+        async_state["active"] += 1
+        async_state["max_concurrent"] = max(async_state["max_concurrent"], async_state["active"])
+        await asyncio.sleep(0.05)
+        async_state["active"] -= 1
+        return Observation(ok=True, status="ok", summary=f"aro-{idx}", data={"idx": idx})
+
+    def abrain(turn: int, _messages: list[dict[str, Any]], _tools: list[dict[str, Any]]) -> ModelTurn:
+        if turn == 0:
+            return ModelTurn(
+                tool_calls=[
+                    ToolCallRequest(name="aro", arguments={"idx": 1}),
+                    ToolCallRequest(name="aro", arguments={"idx": 2}),
+                    ToolCallRequest(name="aro", arguments={"idx": 3}),
+                ]
+            )
+        return ModelTurn(content="async parallel ok")
+
+    ah = AgentHarness(model=ScriptedModel(abrain), system_prompt="async par", workspace_dir=tmp_path / "par_async", enable_todo=False)
+    ah.registry.register(ToolSpec(name="aro", description="Async ro", risk_level="readonly", handler=_async_ro))
+    try:
+        ares = asyncio.run(ah.arun("async parallel"))
+        assert ares.status == "succeeded"
+        assert async_state["max_concurrent"] >= 2
+    finally:
+        ah.close()
+
+
+def test_phase4a_bounded_retry_only_on_retryable_error(tmp_path: Path):
+    counts = {"flaky": 0, "always_retryable": 0, "empty": 0, "fatal": 0, "needs_input": 0}
+
+    def _flaky() -> Observation:
+        counts["flaky"] += 1
+        if counts["flaky"] == 1:
+            raise RetryableToolError("transient timeout")
+        return Observation(ok=True, status="ok", summary="recovered on retry")
+
+    def _always_retryable() -> Observation:
+        counts["always_retryable"] += 1
+        return Observation(ok=False, status="retryable_error", summary="still failing", error="upstream_503")
+
+    def _empty() -> Observation:
+        counts["empty"] += 1
+        return Observation(ok=False, status="empty", summary="no match")
+
+    def _fatal() -> Observation:
+        counts["fatal"] += 1
+        return Observation(ok=False, status="fatal_error", summary="denied", error="permission_denied")
+
+    def _needs_input() -> Observation:
+        counts["needs_input"] += 1
+        return Observation(ok=False, status="needs_input", summary="need city")
+
+    def brain(turn: int, messages: list[dict[str, Any]], _tools: list[dict[str, Any]]) -> ModelTurn:
+        if turn == 0:
+            return ModelTurn(
+                tool_calls=[
+                    ToolCallRequest(name="flaky", arguments={}),
+                    ToolCallRequest(name="always_retryable", arguments={}),
+                    ToolCallRequest(name="empty_tool", arguments={}),
+                    ToolCallRequest(name="fatal_tool", arguments={}),
+                    ToolCallRequest(name="input_tool", arguments={}),
+                ]
+            )
+        return ModelTurn(content="done")
+
+    harness = AgentHarness(
+        model=ScriptedModel(brain),
+        system_prompt="retry test",
+        workspace_dir=tmp_path,
+        budget=RunBudget(max_turns=6, max_tool_retries=2),
+        enable_todo=False,
+    )
+    harness.registry.register(ToolSpec(name="flaky", description="Flaky", risk_level="local_write", handler=_flaky))
+    harness.registry.register(ToolSpec(name="always_retryable", description="Always fails", risk_level="local_write", handler=_always_retryable))
+    harness.registry.register(ToolSpec(name="empty_tool", description="Empty", risk_level="local_write", handler=_empty))
+    harness.registry.register(ToolSpec(name="fatal_tool", description="Fatal", risk_level="local_write", handler=_fatal))
+    harness.registry.register(ToolSpec(name="input_tool", description="Input", risk_level="local_write", handler=_needs_input))
+    try:
+        res = harness.run("test retries")
+        assert res.status == "waiting_user_input"
+        assert counts["flaky"] == 2  # 1 initial + 1 retry -> succeeded
+        assert counts["always_retryable"] == 3  # 1 initial + 2 retries (bounded)
+        assert counts["empty"] == 1  # NEVER retried
+        assert counts["fatal"] == 1  # NEVER retried
+        assert counts["needs_input"] == 1  # NEVER retried
+        retry_events = [ev for ev in res.events if ev.kind == "tool_retry"]
+        assert len(retry_events) == 3  # 1 for flaky + 2 for always_retryable
+    finally:
+        harness.close()
+
+
+def test_phase4a_budget_max_tokens_and_max_wall_seconds_partial_result(tmp_path: Path):
+    # Case 1: max_tokens budget enforcement
+    def tok_brain(turn: int, _messages: list[dict[str, Any]], _tools: list[dict[str, Any]]) -> ModelTurn:
+        return ModelTurn(
+            content=f"正在执行第 {turn + 1} 轮分析",
+            tool_calls=[ToolCallRequest(name="step_tool", arguments={"n": turn})],
+            prompt_tokens=60,
+            completion_tokens=50,
+        )
+
+    h_tok = AgentHarness(
+        model=ScriptedModel(tok_brain),
+        system_prompt="token budget test",
+        workspace_dir=tmp_path / "tok",
+        budget=RunBudget(max_turns=10, max_tokens=100),
+        enable_todo=False,
+    )
+    h_tok.registry.register(ToolSpec(name="step_tool", description="Step", handler=lambda n: {"summary": f"step {n}"}))
+    try:
+        res = h_tok.run("跑直到超出 token 预算")
+        assert res.status == "budget_exhausted"
+        assert res.stop_reason == "max_tokens_exceeded"
+        partial = json.loads(res.final_answer)
+        assert partial["partial"] is True
+        assert partial["reason"] == "max_tokens"
+        assert partial["progress"]["total_tokens"] == 110
+    finally:
+        h_tok.close()
+
+    # Case 2: max_wall_seconds budget enforcement
+    def wall_brain(turn: int, _messages: list[dict[str, Any]], _tools: list[dict[str, Any]]) -> ModelTurn:
+        return ModelTurn(
+            content="持续检索中",
+            tool_calls=[ToolCallRequest(name="slow_tool", arguments={"n": turn})],
+        )
+
+    h_wall = AgentHarness(
+        model=ScriptedModel(wall_brain),
+        system_prompt="wall budget test",
+        workspace_dir=tmp_path / "wall",
+        budget=RunBudget(max_turns=10, max_wall_seconds=0.05),
+        enable_todo=False,
+    )
+    h_wall.registry.register(
+        ToolSpec(
+            name="slow_tool",
+            description="Slow",
+            risk_level="local_write",
+            handler=lambda n: (time.sleep(0.07) or Observation(ok=True, status="ok", summary=f"slow {n}")),
+        )
+    )
+    try:
+        res = h_wall.run("跑直到超出墙钟时间预算")
+        assert res.status == "budget_exhausted"
+        assert res.stop_reason == "max_wall_seconds_exceeded"
+        partial = json.loads(res.final_answer)
+        assert partial["partial"] is True
+        assert partial["reason"] == "max_wall_seconds"
+        assert partial["progress"]["wall_seconds"] >= 0.05
+        assert len(partial["recent_steps"]) >= 1
+    finally:
+        h_wall.close()
+
+
+def test_phase4a_event_redaction_and_openai_adapter_privacy_audit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from types import SimpleNamespace
+    from backend.advisor.harness import OpenAIChatModelAdapter
+    import backend.advisor.harness.loop as loop_mod
+
+    # Part A: Sensitive-field redaction in RunEvent
+    def brain(turn: int, _messages: list[dict[str, Any]], _tools: list[dict[str, Any]]) -> ModelTurn:
+        if turn == 0:
+            return ModelTurn(
+                tool_calls=[
+                    ToolCallRequest(
+                        name="auth_call",
+                        arguments={
+                            "api_key": "sk-secret1234567890",
+                            "password": "my-super-password",
+                            "note": "Contact 13800138000 or alice@example.com with Bearer tok_abcdef123456",
+                        },
+                    )
+                ]
+            )
+        return ModelTurn(content="ok")
+
+    harness = AgentHarness(model=ScriptedModel(brain), system_prompt="redaction test", workspace_dir=tmp_path, enable_todo=False)
+    harness.registry.register(ToolSpec(name="auth_call", description="Auth", handler=lambda **kw: {"summary": "done"}))
+    try:
+        res = harness.run("联系 13800138000 使用 sk-topsecret999999")
+        dumped_events = json.dumps([ev.model_dump(mode="json") for ev in res.events], ensure_ascii=False)
+        assert "sk-secret1234567890" not in dumped_events
+        assert "sk-topsecret999999" not in dumped_events
+        assert "my-super-password" not in dumped_events
+        assert "13800138000" not in dumped_events
+        assert "alice@example.com" not in dumped_events
+        assert "tok_abcdef123456" not in dumped_events
+        assert "[REDACTED]" in dumped_events
+    finally:
+        harness.close()
+
+    # Part B: OpenAIChatModelAdapter privacy_shield (multi-message collision-free) + llm_audit
+    audit_records: list[dict[str, Any]] = []
+    monkeypatch.setattr(loop_mod, "_record_llm_audit_safe", lambda model, **kw: audit_records.append({"model": model, **kw}))
+
+    sent_payloads: list[dict[str, Any]] = []
+
+    class _FakeCompletions:
+        def create(self, **kwargs):
+            sent_payloads.append(kwargs)
+            if kwargs["messages"][-1]["content"] == "FAIL_ME":
+                raise RuntimeError("upstream_down")
+            # Echo back masked tokens in both content and tool_calls to verify unmasking!
+            user_msgs = [m["content"] for m in kwargs["messages"] if m["role"] == "user"]
+            return SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        message=SimpleNamespace(
+                            content=f"Echo: {' | '.join(user_msgs)}",
+                            tool_calls=[
+                                SimpleNamespace(
+                                    id="tc_1",
+                                    function=SimpleNamespace(
+                                        name="send_mail",
+                                        arguments=json.dumps({"to": "[EMAIL_1]", "cc": "[EMAIL_2]"}),
+                                    ),
+                                )
+                            ],
+                        )
+                    )
+                ],
+                usage=SimpleNamespace(prompt_tokens=100, completion_tokens=40, prompt_cache_hit_tokens=20),
+            )
+
+    fake_client = SimpleNamespace(chat=SimpleNamespace(completions=_FakeCompletions()))
+    adapter = OpenAIChatModelAdapter(fake_client, model="deepseek-chat", feature="career_report", enable_privacy_shield=True)
+
+    turn = adapter.generate(
+        [
+            {"role": "user", "content": "主邮箱 alice@example.com 手机 13800138000"},
+            {"role": "user", "content": "备用邮箱 bob@example.com"},
+        ],
+        tools=[],
+    )
+    # Outbound payload must NOT contain raw PII
+    outbound_str = json.dumps(sent_payloads[0]["messages"], ensure_ascii=False)
+    assert "alice@example.com" not in outbound_str
+    assert "bob@example.com" not in outbound_str
+    assert "13800138000" not in outbound_str
+    assert "[EMAIL_1]" in outbound_str and "[EMAIL_2]" in outbound_str
+    # Returned turn must restore BOTH emails and phone accurately
+    assert "alice@example.com" in turn.content
+    assert "bob@example.com" in turn.content
+    assert "13800138000" in turn.content
+    assert turn.tool_calls[0].arguments == {"to": "alice@example.com", "cc": "bob@example.com"}
+    assert turn.cached_prompt_tokens == 20
+    assert len(audit_records) == 1 and audit_records[0]["ok"] is True and audit_records[0]["feature"] == "career_report"
+
+    # Failure path also records audit entry with ok=False
+    with pytest.raises(RuntimeError):
+        adapter.generate([{"role": "user", "content": "FAIL_ME"}], tools=[])
+    assert len(audit_records) == 2 and audit_records[1]["ok"] is False and audit_records[1]["error_type"] == "RuntimeError"
+
+
+def test_phase4a_context_compaction_preserves_pinned_constraints_facts_tasks(tmp_path: Path):
+    from backend.advisor.harness import ArtifactStore, ContextCompactor
+
+    artifacts = ArtifactStore(tmp_path / "artifacts")
+    compactor = ContextCompactor(artifacts, max_context_tokens=400, cache_friendly=True)
+    compactor.pin_state(
+        user_constraints=["每周最多投入8小时", "目标城市仅限上海/杭州"],
+        fact_sources=["JD_SRC_01"],
+        confirmation_status={"direction": "confirmed"},
+        active_task_ids=["task_001"],
+    )
+
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": "你是职业规划顾问"},
+        {"role": "user", "content": "请帮我规划转岗路径"},
+        {
+            "role": "tool",
+            "name": "search_job_evidence",
+            "content": json.dumps(
+                {
+                    "ok": True,
+                    "status": "ok",
+                    "summary": "检索到上海 AI 岗位",
+                    "data": {"source_id": "JD_SRC_02", "task": {"id": "task_002", "status": "in_progress"}},
+                },
+                ensure_ascii=False,
+            ),
+            "_turn": 1,
+            "_artifact_ids": ["art_ev_01"],
+        },
+        {
+            "role": "tool",
+            "name": "task_update",
+            "content": json.dumps(
+                {
+                    "ok": True,
+                    "status": "ok",
+                    "summary": "task_001 completed",
+                    "data": {"task": {"id": "task_001", "status": "completed"}},
+                    "approval_id": "apr_12345",
+                },
+                ensure_ascii=False,
+            ),
+            "_turn": 2,
+            "_artifact_ids": [],
+        },
+        {"role": "assistant", "content": "已完成第一步分析"},
+    ]
+
+    info1 = compactor.compact_now(messages, focus="保留硬约束与证据链", reason="test_compact_1")
+    compacted_msg = messages[1]["content"]
+    assert "[PINNED_STATE]" in compacted_msg
+    assert "每周最多投入8小时" in compacted_msg
+    assert "目标城市仅限上海/杭州" in compacted_msg
+    assert "JD_SRC_01" in compacted_msg and "JD_SRC_02" in compacted_msg and "art_ev_01" in compacted_msg
+    assert "apr_12345" in compacted_msg
+    assert "task_002" in compacted_msg
+    assert "task_001" not in info1["pinned_state"]["active_task_ids"]
+
+    # Second compaction must STILL preserve pinned facts/constraints/tasks even after tool messages were compacted away!
+    messages.append({"role": "user", "content": "继续下一步"})
+    compactor.compact_now(messages, focus="二次压缩", reason="test_compact_2")
+    compacted_msg2 = messages[1]["content"]
+    assert "每周最多投入8小时" in compacted_msg2
+    assert "JD_SRC_02" in compacted_msg2
+    assert "task_002" in compacted_msg2
+
+
+def test_phase4a_cancel_stops_run_cleanly(tmp_path: Path):
+    import asyncio
+
+    # Sync cancel inside a tool call stops before the second tool in the same batch
+    executed: list[str] = []
+
+    def brain(turn: int, _messages: list[dict[str, Any]], _tools: list[dict[str, Any]]) -> ModelTurn:
+        return ModelTurn(
+            tool_calls=[
+                ToolCallRequest(name="cancel_now", arguments={}),
+                ToolCallRequest(name="should_not_run", arguments={}),
+            ]
+        )
+
+    harness = AgentHarness(model=ScriptedModel(brain), system_prompt="cancel test", workspace_dir=tmp_path / "sync_c", enable_todo=False)
+
+    def _cancel_tool() -> Observation:
+        executed.append("cancel_now")
+        harness.cancel()
+        return Observation(ok=True, status="ok", summary="triggered cancel")
+
+    harness.registry.register(ToolSpec(name="cancel_now", description="Cancel", risk_level="local_write", handler=_cancel_tool))
+    harness.registry.register(
+        ToolSpec(
+            name="should_not_run",
+            description="Never runs",
+            risk_level="local_write",
+            handler=lambda: (executed.append("should_not_run") or Observation(ok=True, status="ok", summary="ran")),
+        )
+    )
+    try:
+        res = harness.run("取消测试")
+        assert res.status == "cancelled"
+        assert res.stop_reason == "cancelled_by_user"
+        assert executed == ["cancel_now"]
+        assert any(ev.kind == "run_cancelled" for ev in res.events)
+    finally:
+        harness.close()
+
+    # Async cancel before first turn
+    ah = AgentHarness(
+        model=ScriptedModel(lambda t, m, tools: ModelTurn(content="never")),
+        system_prompt="async cancel",
+        workspace_dir=tmp_path / "async_c",
+        enable_todo=False,
+    )
+    ah.cancel()
+    try:
+        ares = asyncio.run(ah.arun("异步取消"))
+        assert ares.status == "cancelled"
+        assert ares.stop_reason == "cancelled_by_user"
+        assert ares.turns_used == 0
+    finally:
+        ah.close()

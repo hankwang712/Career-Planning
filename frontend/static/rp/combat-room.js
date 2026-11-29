@@ -329,14 +329,14 @@
       const pLabel = DRAFT_LABELS[job.source];
       const draftBtn = node("button", "", "rp-cr-cta-btn");
       draftBtn.type = "button";
-      draftBtn.innerHTML = `${CR_SVG.chat}<span>一键填入 ${pLabel} 草稿（不发送）</span>`;
+      draftBtn.innerHTML = `${CR_SVG.chat}<span>填入 ${pLabel} 草稿（不发送）</span>`;
       draftBtn.addEventListener("click", async () => {
         draftBtn.disabled = true;
-        grStatus.textContent = `正在 Chrome 打开${pLabel}岗位聊天框并填入草稿…`;
+        grStatus.textContent = `正在 Chrome 打开${pLabel}岗位，请在 Chrome 中打开聊天输入框。`;
         try {
           const res = await pipelineApi("/deliver_draft", { source: job.source, url_key: job.url_key });
           grStatus.textContent = res.message || "已填入草稿（未发送）。";
-          toast("已填入聊天草稿，切换 Chrome 按 Enter 发送。", "success");
+          toast("已填入聊天草稿，未发送。", "success");
         } catch (err) {
           grStatus.textContent = err.message;
           toast(err.message, "error");

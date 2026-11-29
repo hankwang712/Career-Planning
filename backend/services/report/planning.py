@@ -186,3 +186,319 @@ class ReportActionPlanningAgent(ActionPlanningAgent):
         if isinstance(model_name, str):
             result["execution"]["model"] = model_name
         return result
+
+
+def _coerce_hours(value, default=1.0):
+    try:
+        hours = float(value)
+    except (TypeError, ValueError):
+        return default
+    if hours != hours or hours <= 0:
+        return default
+    return round(hours, 2)
+
+
+def _priority_rank(item):
+    priority = str(item.get("priority") or "").strip().lower()
+    cap_status = str(item.get("capability_status") or "").strip().lower()
+    if priority == "critical" or item.get("critical") or item.get("is_critical_gap") or cap_status == "confirmed_gap":
+        return 0
+    if priority == "high" or item.get("feedback_boost") or item.get("source_type") == "mock_interview":
+        return 1
+    if priority == "low":
+        return 3
+    return 2
+
+
+def replan_active_plan(
+    plan_items,
+    *,
+    weekly_hours=None,
+    constraints=None,
+    new_evidence=None,
+    withdrawn_evidence_ids=None,
+    feedback_events=None,
+    review=None,
+):
+    """Generate a scoped, explainable plan adjustment proposal without mutating caller inputs."""
+    items = [deepcopy(item) for item in (plan_items or []) if isinstance(item, dict)]
+    constraint_map = dict(constraints or {})
+    if weekly_hours is None and constraint_map.get("weekly_hours") is not None:
+        weekly_hours = constraint_map.get("weekly_hours")
+    if weekly_hours is not None:
+        try:
+            weekly_hours = round(float(weekly_hours), 2)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("每周可用时间必须是有效数字。") from exc
+        if weekly_hours != weekly_hours or weekly_hours <= 0:
+            raise ValueError("每周可用时间需大于 0 小时。")
+
+    diff = {
+        "kept": [],
+        "trimmed": [],
+        "deferred": [],
+        "updated": [],
+        "needs_review": [],
+        "feedback_notes": [],
+    }
+    reasons = []
+    touched_keys = set()
+
+    def _item_key(idx, item):
+        return str(item.get("id") or f"__idx_{idx}")
+
+    if review:
+        task_id = review.get("task_id")
+        for idx, item in enumerate(items):
+            if task_id:
+                matches = item.get("id") == task_id
+            else:
+                due_date = str(item.get("due_date") or "")
+                matches = (
+                    item.get("status") != "done" and not item.get("deferred")
+                    and (not due_date or due_date <= review["due_date"])
+                )
+            if not matches:
+                continue
+            item["needs_review"] = True
+            item["review_reason"] = (
+                f"用户报告岗位要求变化：{review['requirement']}"
+                if task_id else "已到计划复核日期，请对照交付物和验收标准检查进度。"
+            )
+            entry = {"id": item.get("id"), "title": item.get("title"), "reason": item["review_reason"]}
+            diff["needs_review"].append(entry)
+            diff["updated"].append({**entry, "needs_review": True})
+            touched_keys.add(_item_key(idx, item))
+        if task_id and not touched_keys:
+            raise ValueError("找不到需要核对的任务。")
+        reasons.append(
+            "用户提供了更新后的岗位要求，请核对对应任务和原有职业判断。"
+            if task_id else f"复核日期 {review['due_date']} 已到，找到 {len(touched_keys)} 项待检查任务。"
+        )
+
+    # 1. Scoped partial update for newly arrived evidence (only touch matching requirement/task_id).
+    ev_list = []
+    if isinstance(new_evidence, dict):
+        ev_list = [new_evidence]
+    elif isinstance(new_evidence, list):
+        ev_list = [ev for ev in new_evidence if isinstance(ev, dict)]
+    if ev_list:
+        matched_titles = []
+        for ev in ev_list:
+            ev_id = str(ev.get("id") or ev.get("evidence_id") or "").strip()
+            ev_task_id = str(ev.get("task_id") or ev.get("source_id") or "").strip()
+            ev_req = str(ev.get("requirement") or "").strip().lower()
+            vstatus = str(ev.get("verification_status") or "self_reported").strip()
+            for idx, item in enumerate(items):
+                item_id = str(item.get("id") or "").strip()
+                item_req = str(item.get("requirement") or "").strip().lower()
+                item_title = str(item.get("title") or "").strip()
+                match_by_id = bool(ev_task_id and item_id and ev_task_id == item_id)
+                match_by_req = bool(
+                    ev_req
+                    and (
+                        (item_req and (ev_req == item_req or ev_req in item_req or item_req in ev_req))
+                        or (not item_req and ev_req in item_title.lower())
+                    )
+                )
+                if not (match_by_id or match_by_req):
+                    continue
+                if ev_id:
+                    ev_ids = list(item.get("evidence_ids") or [])
+                    if ev_id not in ev_ids:
+                        ev_ids.append(ev_id)
+                    item["evidence_ids"] = ev_ids
+                item["evidence_status"] = vstatus
+                if vstatus == "artifact_verified":
+                    item["needs_review"] = False
+                    item["review_reason"] = ""
+                    item["status"] = "done"
+                touched_keys.add(_item_key(idx, item))
+                matched_titles.append(item_title or item_id)
+                diff["updated"].append({
+                    "id": item_id,
+                    "title": item_title,
+                    "requirement": item.get("requirement") or "",
+                    "verification_status": vstatus,
+                    "reason": "新证据局部更新对应任务，未影响其他已核验条目",
+                })
+        if matched_titles:
+            reasons.append(f"新证据仅局部更新了「{'、'.join(dict.fromkeys(matched_titles))}」，其余未受影响条目保持不变")
+
+    # 2. Evidence withdrawal: flag dependent items needs_review without deleting user progress.
+    withdrawn_set = {str(x).strip() for x in (withdrawn_evidence_ids or []) if str(x).strip()}
+    if withdrawn_set:
+        flagged_titles = []
+        for idx, item in enumerate(items):
+            item_ev_ids = {str(x).strip() for x in (item.get("evidence_ids") or []) if str(x).strip()}
+            single_ev_id = str(item.get("evidence_id") or "").strip()
+            if single_ev_id:
+                item_ev_ids.add(single_ev_id)
+            overlap = sorted(item_ev_ids & withdrawn_set)
+            if not overlap:
+                continue
+            item["needs_review"] = True
+            item["review_reason"] = f"关联证据（{', '.join(overlap)}）已撤回或过期，需重新核对"
+            touched_keys.add(_item_key(idx, item))
+            title = str(item.get("title") or item.get("id") or "")
+            flagged_titles.append(title)
+            entry = {
+                "id": str(item.get("id") or ""),
+                "title": title,
+                "evidence_ids": overlap,
+                "reason": item["review_reason"],
+            }
+            diff["needs_review"].append(entry)
+            diff["updated"].append({**entry, "needs_review": True})
+        if flagged_titles:
+            reasons.append(f"证据撤回后已标记「{'、'.join(dict.fromkeys(flagged_titles))}」待复核，未删除已有进度")
+
+    # 3. Real application & interview feedback integration (never downgrade on unreplied jobs).
+    if isinstance(feedback_events, list) and feedback_events:
+        incorporated_count = 0
+        unreplied_count = 0
+        for event in feedback_events:
+            if not isinstance(event, dict):
+                continue
+            biz_status = str(event.get("business_status") or event.get("status") or "").strip().lower()
+            is_unreplied = bool(event.get("unreplied")) or biz_status in {
+                "sent_confirmed", "sent", "unreplied", "no_reply", "unknown", "pending"
+            }
+            event_title = str(event.get("title") or event.get("company") or "").strip()
+            origin = {key: event[key] for key in ("event_id", "event_source", "occurred_at", "url_key") if event.get(key)}
+            if is_unreplied:
+                unreplied_count += 1
+                diff["feedback_notes"].append({
+                    "title": event_title,
+                    "status": biz_status or "sent_confirmed",
+                    "effect": "recorded_no_downgrade",
+                    "note": "已投递未回复不推断为能力不足，不降级任何能力判断或任务。",
+                    **origin,
+                })
+                continue
+            incorporated_count += 1
+            gap_req = str(event.get("gap_requirement") or event.get("requirement") or "").strip().lower()
+            note_text = str(event.get("note") or event.get("feedback") or "").strip()
+            diff["feedback_notes"].append({
+                "title": event_title,
+                "status": biz_status or "feedback",
+                "effect": "incorporated",
+                "note": note_text or f"已纳入真实求职/面试反馈（{biz_status or 'feedback'}）。",
+                **origin,
+            })
+            is_conversation = biz_status in {"interview_scheduled", "reply_received", "interview", "replied"}
+            if gap_req or is_conversation:
+                for idx, item in enumerate(items):
+                    if item.get("status") == "done":
+                        continue
+                    item_req = str(item.get("requirement") or "").strip().lower()
+                    item_title = str(item.get("title") or "").strip().lower()
+                    matched = False
+                    if gap_req:
+                        matched = gap_req in item_req or gap_req in item_title
+                    elif is_conversation and item.get("source_type") == "mock_interview":
+                        item_role = str(item.get("role") or "").strip().casefold()
+                        job_role = event_title.casefold()
+                        matched = bool(item_role and job_role and (item_role in job_role or job_role in item_role))
+                    if matched:
+                        if _priority_rank(item) > 1:
+                            item["priority"] = "high"
+                        item["feedback_boost"] = True
+                        if note_text:
+                            item["feedback_context"] = note_text[:300]
+                        touched_keys.add(_item_key(idx, item))
+                        diff["updated"].append({
+                            "id": str(item.get("id") or ""),
+                            "title": str(item.get("title") or ""),
+                            "priority": item.get("priority") or "high",
+                            "reason": f"结合真实反馈（{biz_status or 'feedback'}）提升优先级",
+                        })
+        if incorporated_count:
+            reasons.append(f"已纳入 {incorporated_count} 条真实求职/面试反馈")
+        if unreplied_count:
+            reasons.append(f"{unreplied_count} 条未回复投递已记录为未知状态，未推断为能力不足")
+
+    # 4. Weekly hours constraint reduction (strictly enforce cap, prioritize critical-gap tasks).
+    total_active_hours = 0.0
+    if weekly_hours is not None:
+        active_entries = [
+            (idx, item)
+            for idx, item in enumerate(items)
+            if str(item.get("status") or "").strip().lower() != "done"
+        ]
+        active_entries.sort(
+            key=lambda pair: (
+                _priority_rank(pair[1]),
+                0 if str(pair[1].get("status") or "").strip().lower() == "doing" else 1,
+                int(pair[1].get("week") or 999) if str(pair[1].get("week") or "").isdigit() else 999,
+                pair[0],
+            )
+        )
+        budget = float(weekly_hours)
+        used = 0.0
+        for idx, item in active_entries:
+            item_id = str(item.get("id") or f"item-{idx + 1}")
+            title = str(item.get("title") or item_id)
+            item_hours = _coerce_hours(item.get("hours"), default=1.0)
+            tier = _priority_rank(item)
+            remaining = round(budget - used, 2)
+            if item_hours <= remaining + 1e-6:
+                if item.get("deferred"):
+                    item["deferred"] = False
+                    item.pop("defer_reason", None)
+                    touched_keys.add(_item_key(idx, item))
+                used = round(used + item_hours, 2)
+                diff["kept"].append({"id": item_id, "title": title, "hours": item_hours})
+            elif remaining >= 0.5 and (tier <= 1 or not diff["kept"]):
+                item["original_hours"] = item_hours
+                item["hours"] = remaining
+                item["trimmed"] = True
+                item["deferred"] = False
+                item["trim_reason"] = f"每周工时调整为 {budget:g} 小时，保留核心任务并将工时由 {item_hours:g}h 缩减至 {remaining:g}h"
+                used = round(used + remaining, 2)
+                touched_keys.add(_item_key(idx, item))
+                diff["trimmed"].append({
+                    "id": item_id,
+                    "title": title,
+                    "old_hours": item_hours,
+                    "new_hours": remaining,
+                    "reason": item["trim_reason"],
+                })
+            else:
+                item["deferred"] = True
+                item["defer_reason"] = f"超出每周 {budget:g} 小时上限，优先保留高优先级/关键差距任务，本项暂缓"
+                touched_keys.add(_item_key(idx, item))
+                diff["deferred"].append({
+                    "id": item_id,
+                    "title": title,
+                    "hours": item_hours,
+                    "reason": item["defer_reason"],
+                })
+        total_active_hours = round(used, 2)
+        summary_parts = [f"每周可用时间调整为 {budget:g} 小时，当前安排 {total_active_hours:g} 小时"]
+        if diff["kept"]:
+            summary_parts.append("保留：" + "、".join(entry["title"] for entry in diff["kept"]))
+        if diff["trimmed"]:
+            summary_parts.append(
+                "缩减：" + "、".join(f"{e['title']}({e['old_hours']:g}h→{e['new_hours']:g}h)" for e in diff["trimmed"])
+            )
+        if diff["deferred"]:
+            summary_parts.append("暂缓：" + "、".join(entry["title"] for entry in diff["deferred"]))
+        reasons.append("；".join(summary_parts))
+    else:
+        for item in items:
+            if str(item.get("status") or "").strip().lower() != "done" and not item.get("deferred"):
+                total_active_hours = round(total_active_hours + _coerce_hours(item.get("hours"), default=1.0), 2)
+
+    all_keys = {_item_key(idx, item) for idx, item in enumerate(items)}
+    untouched_count = len(all_keys - touched_keys)
+
+    return {
+        "proposed_items": items,
+        "diff": diff,
+        "reason": "；".join(reasons) if reasons else "未发现需要调整的计划项，保持当前计划。",
+        "weekly_hours": weekly_hours,
+        "total_active_hours": total_active_hours,
+        "untouched_count": untouched_count,
+        "changed_count": len(touched_keys),
+    }
