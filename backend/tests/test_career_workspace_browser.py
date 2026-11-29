@@ -160,6 +160,26 @@ def test_workspace_exploration_resume_and_agent_continuation(browser, server, ma
         expect(page.locator("#miQuestionText")).to_have_text("如何核对清洗后的数据？")
 
 
+def test_recruitment_opens_local_queue_without_loading_conversion_metrics(browser, server, make_account):
+    from playwright.sync_api import expect
+
+    account = make_account("browser-recruitment")
+    session = account.client.get_cookie(server.app.config["SESSION_COOKIE_NAME"])
+    with local_site(server.app) as url, browser.new_context() as context:
+        context.add_cookies([{"name": session.key, "value": session.value, "url": url}])
+        context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url + "/") else route.abort())
+        page = context.new_page()
+        requested = []
+        page.on("request", lambda request: requested.append(request.url))
+        page.goto(url + "/recruitment", wait_until="domcontentloaded")
+        expect(page.get_by_role("heading", name="求职流程")).to_be_visible()
+        expect(page.get_by_role("heading", name="岗位状态看板")).to_be_visible()
+        expect(page.get_by_text("确认发送率", exact=True)).to_have_count(0)
+        page.locator("#rpRail").get_by_role("button", name="投递队列").click()
+        expect(page.get_by_role("heading", name="投递执行台")).to_be_visible()
+        assert not any(request.endswith("/funnel") for request in requested)
+
+
 def test_bridge_fills_browser_draft_without_platform_click_or_submit(browser, monkeypatch):
     from services import recruitment_chrome as chrome
 

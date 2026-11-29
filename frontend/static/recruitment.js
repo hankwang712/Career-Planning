@@ -1,5 +1,5 @@
 /* 岗位全链路流水线 · 核心层
-   状态管理 / 漏斗 / 执行轨道 / 岗位看板 / 顶栏三态主操作 / 12s 轮询 /
+   状态管理 / 执行轨道 / 岗位看板 / 顶栏三态主操作 / 12s 轮询 /
    抽屉与弹窗框架 / 乐观更新 / toast / count-up / 自绘 line-icon 图标库。
    抽屉面板与物料渲染在 recruitment-pipeline.js 中注册（window.RP）。 */
 (() => {
@@ -78,7 +78,6 @@
     building: '<rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M9 7h2m2 0h2M9 11h2m2 0h2M9 15h2m2 0h2M10 21v-3h4v3"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
     download: '<path d="M12 4v12m-5-5 5 5 5-5"/><path d="M4 16v4h16v-4"/>',
-    funnel: '<path d="M4 5h16l-6.5 7.5V19l-3 1.5v-8z"/>',
     link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/>',
     "user-check": '<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20v-1.5A4.5 4.5 0 0 1 8 14h4"/><path d="m15 17 2 2 4-4"/>',
     bookmark: '<path d="M6 4h12v16l-6-4-6 4z"/>',
@@ -154,7 +153,7 @@
   }
   let pipelineBase = null;
   async function pipelineApi(path, body, method, signal) {
-    const detect = !pipelineBase && /^\/(funnel|rail|jobs)/.test(path);
+    const detect = !pipelineBase && /^\/(rail|jobs)/.test(path);
     const bases = pipelineBase ? [pipelineBase] : detect ? PIPELINE_BASES : [PIPELINE_BASES[0]];
     let lastError;
     for (const base of bases) {
@@ -227,23 +226,8 @@
   ];
   const activeRailRuns = new Map();
   let cleaningRun = null;
-  const FUNNEL_ICONS = [
-    { match: /collect|crawl|scrap|import|seed/, icon: "inbox", tone: "accent" },
-    { match: /clean/, icon: "filter", tone: "brass" },
-    { match: /eval|screen|ai/, icon: "sparkles", tone: "info" },
-    { match: /approv|pending|review/, icon: "shield", tone: "warning" },
-    { match: /ready|queu|prepared/, icon: "file-text", tone: "accent" },
-    { match: /draft/, icon: "pen", tone: "info" },
-    { match: /deliver|success/, icon: "send", tone: "success" },
-    { match: /repl/, icon: "message", tone: "success" },
-    { match: /interview|offer/, icon: "check-circle", tone: "success" },
-    { match: /reject|withdraw/, icon: "x", tone: "danger" },
-    { match: /unknown/, icon: "alert", tone: "warning" }
-  ];
-  const OPTIONAL_FUNNEL_KEYS = new Set(["offer_received", "rejected", "withdrawn", "unknown"]);
-
   const state = {
-    funnel: null, rail: null, config: null,
+    rail: null, config: null,
     jobs: [], jobsTotal: 0, counts: {}, tabLoadToken: 0,
     tab: "all", q: "", source: "", page: 1, boardJobs: [], boardTotal: 0,
     boardLoading: false, boardError: "", boardRequest: 0,
@@ -253,7 +237,7 @@
     selectedFailed: new Map(),
     drawer: null, drawerCtx: null, drawerBusy: false, drawerSeq: 0,
     modalJob: null, modalTab: "resume",
-    bulkBusy: false, funnelTotal: 0, funnelPrev: {}
+    bulkBusy: false
   };
 
   /* ---------- 通用小工具 ---------- */
@@ -276,20 +260,6 @@
   function displaySalary(salary) {
     return /[\p{Co}�]/u.test(salary || "") ? "" : (salary || "");
   }
-  function animateNumber(el, target, suffix = "") {
-    const from = Number(el.dataset.value || 0);
-    el.dataset.value = String(target);
-    if (reduceMotion || from === target) { el.textContent = target + suffix; return; }
-    const start = performance.now();
-    const tick = (now) => {
-      const t = Math.min(1, (now - start) / 700);
-      const eased = 1 - Math.pow(1 - t, 3);
-      el.textContent = Math.round(from + (target - from) * eased) + suffix;
-      if (t < 1) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  }
-
   /* ---------- 岗位归一化 ---------- */
   function normalizeJob(raw) {
     const job = { ...raw };
@@ -366,51 +336,6 @@
     state.counts[to] = (state.counts[to] || 0) + n;
   }
 
-  /* ---------- 漏斗 ---------- */
-  function renderFunnel() {
-    const root = byId("rpFunnel");
-    const data = state.funnel;
-    const stages = Array.isArray(data?.stages) ? data.stages : [];
-    if (!stages.length) return;
-    const total = stages[0]?.count || 0;
-    const delivered = stages.find((s) => /deliver/.test(s.key))?.count || 0;
-    const evaluated = stages.find((s) => /eval|screen/.test(s.key))?.count || 0;
-    const rate = data.delivery_rate ?? data.conversion ?? (evaluated ? Math.round(delivered / Math.max(evaluated, 1) * 100) : 0);
-    animateNumber(byId("rpDeliveryRate"), Number(rate) || 0, "%");
-    const parts = [];
-    const visibleStages = stages.filter((stage) => !OPTIONAL_FUNNEL_KEYS.has(stage.key) || Number(stage.count) > 0);
-    visibleStages.forEach((stage, index) => {
-      if (index) {
-        const arrow = node("span", "", "rp-funnel-arrow");
-        arrow.append(icon("arrow-right"));
-        parts.push(arrow);
-      }
-      const conf = FUNNEL_ICONS.find((item) => item.match.test(stage.key || "")) || FUNNEL_ICONS[0];
-      const tileEl = node("div", "", "rp-funnel-tile");
-      const isApproval = /approv|pending|review/.test(stage.key || "");
-      if (isApproval && stage.count > 0) tileEl.classList.add("is-hot");
-      const top = node("div", "", "rp-funnel-tile-top");
-      top.append(node("span", stage.label || "阶段", "rp-funnel-label"), tile(conf.icon, conf.tone, true));
-      const value = node("div", "", "rp-funnel-value");
-      const num = node("span", "0", "dr-count");
-      num.dataset.value = String(state.funnelPrev[stage.key] || 0);
-      value.append(num, node("span", stage.unit || "条", "rp-funnel-unit"));
-      tileEl.append(top, value);
-      parts.push(tileEl);
-      state.funnelPrev[stage.key] = Number(stage.count) || 0;
-      animateNumber(num, Number(stage.count) || 0);
-    });
-    root.replaceChildren(...parts);
-    const notesEl = byId("rpFunnelNotes");
-    if (notesEl) {
-      const notes = Array.isArray(data?.funnel_notes) ? data.funnel_notes.filter(Boolean) : [];
-      notesEl.hidden = !notes.length;
-      notesEl.replaceChildren(...notes.map((text) => node("p", text, "rp-muted")));
-    }
-    state.funnelTotal = total;
-  }
-
-  /* ---------- 执行轨道 ---------- */
   function railSteps() {
     const steps = Array.isArray(state.rail?.steps) ? state.rail.steps : [];
     return RAIL_STEPS.map((base) => {
@@ -421,7 +346,8 @@
         desc: remote.desc || "",
         config_state: remote.config_state || "auto",
         count: Number(remote.count) || 0,
-        pending: Number(remote.pending) || 0
+        pending: Number(remote.pending) || 0,
+        prepared: Number(remote.prepared) || 0
       };
     });
   }
@@ -429,7 +355,6 @@
     if (!state.rail) return;
     const steps = railSteps();
     const warnings = Array.isArray(state.rail.warnings) ? state.rail.warnings : [];
-    const delivery = new Map((state.funnel?.stages || []).map(stage => [stage.key, stage.count]));
     const needsConfig = (step) => step.key !== "scraping" &&
       (step.config_state === "required_missing" || warnings.includes(step.key));
     const next = steps.find(step => (step.key === "cleaning" && step.pending > 0) || (!step.waiting && !step.count));
@@ -437,8 +362,8 @@
     root.replaceChildren(...steps.map((step, index) => {
       const isCleaning = step.key === "cleaning";
       const cleaningPending = isCleaning ? step.pending : 0;
-      const pending = step.key === "delivering" ? (delivery.get("ready") || 0) : step.waiting ? step.count : cleaningPending;
-      const count = step.key === "delivering" ? (delivery.get("prepared") || 0) : step.waiting ? 0 : step.count;
+      const pending = step.key === "delivering" ? step.pending : step.waiting ? step.count : cleaningPending;
+      const count = step.key === "delivering" ? step.prepared : step.waiting ? 0 : step.count;
       let cardState = "idle", label = "未开始";
       if (activeRailRuns.has(step.run) || (isCleaning && cleaningRun)) [cardState, label] = ["active", "执行中"];
       else if (needsConfig(step)) [cardState, label] = ["blocked", "待配置"];
@@ -640,7 +565,7 @@
   }
   async function runPipeline() {
     if (!state.apiReady) return;
-    if (!(state.funnelTotal > 0) && !state.jobs.length) {
+    if (!state.rail?.steps?.some(step => step.key === "scraping" && step.count > 0) && !state.jobs.length) {
       toast("暂无岗位，请先获取新岗位。", "warning");
       openDrawer("scraping");
       return;
@@ -1923,7 +1848,7 @@
   function showBoot(message) {
     byId("rpBoot").hidden = false;
     byId("rpBootText").textContent = message ||
-      "流水线服务尚未就绪。后端接口上线后，这里会显示转化漏斗、执行轨道与岗位看板。";
+      "暂时无法加载求职流程和岗位看板。";
     document.querySelector(".rp-stack").hidden = true;
     byId("rpBlockBanner").hidden = true;
   }
@@ -1938,13 +1863,11 @@
     refreshBtn.classList.add("rp-spin");
     refreshBtn.disabled = true;
     const results = await Promise.allSettled([
-      pipelineApi("/funnel"),
       pipelineApi("/rail"),
       loadBoardPage(state.page, { quiet: true })
     ]);
-    const [funnel, rail, board] = results;
+    const [rail, board] = results;
     let okCount = 0;
-    if (funnel.status === "fulfilled" && funnel.value) { state.funnel = funnel.value; okCount += 1; }
     if (rail.status === "fulfilled" && rail.value) { state.rail = rail.value; okCount += 1; }
     if (board.status === "fulfilled" && board.value) okCount += 1;
     state.refreshing = false;
@@ -1952,12 +1875,12 @@
     refreshBtn.disabled = false;
     if (okCount === 0) {
       state.failCount += 1;
-      const error = funnel.reason || rail.reason;
+      const error = rail.reason || board.reason;
       if (!state.apiReady) {
         state.loading = false;
         renderCommandbar();
         showBoot(error?.status === 404
-          ? "流水线接口尚未上线（404）。后端部署完成后点击重试，即可加载漏斗与看板。"
+          ? "流水线接口尚未上线（404）。后端部署完成后点击重试，即可加载求职流程和岗位看板。"
           : `暂时连不上流水线服务：${error?.message || "网络异常"}。`);
       } else if (!state.stale) {
         state.stale = true;
@@ -1972,7 +1895,6 @@
     state.loading = false;
     payloadCache.clear();
     hideBoot();
-    renderFunnel();
     renderRail();
     renderBoard();
     renderCommandbar();

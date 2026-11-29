@@ -308,6 +308,9 @@ def test_full_pipeline_heuristic_chain(server, make_account):
 
     assert owner.post(PIPE + "/approve", json={**custom, "decision": "approve"}).get_json()["stage"] == "queued"
     assert job(owner, custom)["approval"] == "approved"
+    rail = owner.get(PIPE + "/rail").get_json()
+    delivery = next(step for step in rail["steps"] if step["key"] == "delivering")
+    assert (delivery["pending"], delivery["prepared"]) == (2, 0)
 
     response = owner.post(PIPE + "/deliver_dry", json={"ids": [custom, mass]})
     assert response.status_code == 200
@@ -318,6 +321,9 @@ def test_full_pipeline_heuristic_chain(server, make_account):
     assert package["resume_markdown"] and package["greeting"] and package["mode"] == "dry-run"
     assert job(owner, custom)["stage"] == "delivered" and job(owner, custom)["follow_status"] == "材料已准备"
     assert job(owner, mass)["stage"] == "delivered"
+    rail = owner.get(PIPE + "/rail").get_json()
+    delivery = next(step for step in rail["steps"] if step["key"] == "delivering")
+    assert (delivery["pending"], delivery["prepared"]) == (0, 2)
 
     # Old dry-run archives also remain prepared until the user confirms sending.
     from services import db, recruitment_pipeline

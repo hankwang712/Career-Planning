@@ -2065,7 +2065,8 @@ def rail_payload(conn, owner, config):
         {"key": "review", "label": "人工审批", "desc": "投递闸拦截件自动进入审批",
          "config_state": "auto", "count": funnel["pending"]},
         {"key": "delivering", "label": "投递队列", "desc": "本地 dry-run 执行与投递包导出",
-         "config_state": "configured", "count": funnel["ready"] + funnel["prepared"]},
+         "config_state": "configured", "count": funnel["ready"] + funnel["prepared"],
+         "pending": funnel["ready"], "prepared": funnel["prepared"]},
     ]
     return {"steps": steps, "warnings": [step["key"] for step in steps if step["config_state"] == "required_missing"],
             "resume_baseline": {"enabled": bool(baseline), "name": baseline["name"] if baseline else "",
