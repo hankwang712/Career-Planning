@@ -591,7 +591,7 @@
       const queueBadge = node("span", "0", "rp-gr-badge");
       queueTitle.append(icon("send"), node("strong", "待投递队列"), queueBadge);
       const queueBtns = node("div", "", "rp-gr-btn-row");
-      const deliverBtn = button("dry-run 所选", "rp-btn-sm rp-btn-ghost", "check");
+      const deliverBtn = button("准备所选材料", "rp-btn-sm rp-btn-ghost", "check");
       const exportBtn = button("导出 CSV", "rp-btn-sm rp-btn-ghost", "download");
       queueBtns.append(deliverBtn, exportBtn);
       queueHead.append(queueTitle, queueBtns);
@@ -600,9 +600,50 @@
 
       function syncDeliverBtn() {
         deliverBtn.disabled = !selected.size || state.bulkBusy;
-        deliverBtn.lastChild.textContent = selected.size ? `dry-run 所选 (${selected.size})` : "dry-run 所选";
+        deliverBtn.lastChild.textContent = selected.size ? `准备所选材料 (${selected.size})` : "准备所选材料";
       }
 
+      function outcomeControls(job) {
+        const controls = node("div", "", "rp-dl-actions");
+        controls.append(node("span", job.followStatus || "待准备", "rp-muted"));
+        const status = job.applicationStatus || "pending";
+        if (job.stage === "delivered" && status === "prepared" && ["boss", "zhilian", "51job"].includes(job.source)) {
+          const draft = button("填入平台草稿", "rp-btn-sm rp-btn-ghost", "message");
+          draft.addEventListener("click", async () => {
+            draft.disabled = true;
+            try {
+              await pipelineApi("/deliver_draft", { source: job.source, url_key: job.url_key });
+              job.applicationStatus = "draft_filled";
+              job.followStatus = "草稿已填入";
+              if (alive(token, body)) paintDelivered();
+              void RP.refresh({ silent: true });
+            } catch (error) { toast(error.message, "error"); }
+            finally { draft.disabled = false; }
+          });
+          controls.append(draft);
+        }
+        const options = ["sent", "replied", "interview"].includes(status)
+          ? [["replied", "收到回复"], ["interview", "进入面试"]].filter(([value]) => value !== status && status !== "interview")
+          : [["sent", "我已在平台发送"]];
+        options.forEach(([outcome, label]) => {
+          const action = button(label, "rp-btn-sm rp-btn-ghost", "check");
+          action.addEventListener("click", async () => {
+            action.disabled = true;
+            try {
+              const result = await pipelineApi("/application-outcome", { source: job.source, url_key: job.url_key, outcome });
+              job.applicationStatus = result.application_status;
+              job.followStatus = { sent: "本人确认已发送", replied: "收到招聘者回复", interview: "进入面试" }[result.application_status];
+              job.stage = "delivered";
+              job.tab = job.saved ? "saved" : "delivered";
+              if (alive(token, body)) { paintQueue(); paintDelivered(); }
+              void RP.refresh({ silent: true });
+            } catch (error) { toast(error.message, "error"); }
+            finally { action.disabled = false; }
+          });
+          controls.append(action);
+        });
+        return controls;
+      }
       function paintQueue() {
         const jobs = state.jobs.filter((job) => job.tab === "queued");
         queueBadge.textContent = `${jobs.length} 岗`;
@@ -648,6 +689,10 @@
                 const res = await pipelineApi("/deliver_draft", { source: job.source, url_key: job.url_key });
                 if (!alive(token, body)) return;
                 setFeedback(deliverFeedback, res.message || `已填入${pLabel}聊天草稿（未发送）。`, "success");
+                job.applicationStatus = "draft_filled";
+                job.followStatus = "草稿已填入";
+                paintQueue();
+                void RP.refresh({ silent: true });
                 toast(`已填入${pLabel}聊天草稿，切换 Chrome 按 Enter 发送。`, "success");
               } catch (error) {
                 if (alive(token, body)) {
@@ -658,7 +703,7 @@
             });
             actions.append(draftBtn);
           }
-          const deliver = button("dry-run 归档", "rp-btn-sm rp-btn-ghost", "check");
+          const deliver = button("准备申请材料", "rp-btn-sm rp-btn-ghost", "check");
           deliver.addEventListener("click", async () => {
             await RP.deliverJobs([job]);
             if (alive(token, body)) { paintQueue(); paintDelivered(); }
@@ -669,7 +714,7 @@
             if (alive(token, body)) paintQueue();
           });
           actions.append(deliver, cancel);
-          card.append(head, actions);
+          card.append(head, actions, outcomeControls(job));
           return card;
         }));
       }
@@ -682,7 +727,7 @@
       });
       exportBtn.addEventListener("click", async () => {
         exportBtn.disabled = true;
-        setFeedback(deliverFeedback, "正在执行 dry-run 并导出投递包…");
+        setFeedback(deliverFeedback, "正在准备并导出申请材料…");
         try {
           await RP.exportDeliveryCsv();
           if (!alive(token, body)) return;
@@ -702,7 +747,7 @@
       const delHead = node("div", "", "rp-dl-sec-head");
       const delTitle = node("div", "", "rp-gr-base-title");
       const delBadge = node("span", "0", "rp-gr-badge");
-      delTitle.append(icon("check-circle"), node("strong", "已投递 · 投递包归档"), delBadge);
+      delTitle.append(icon("check-circle"), node("strong", "申请材料与结果"), delBadge);
       delHead.append(delTitle);
       const deliveredList = node("div", "", "rp-rv-list");
       const packageView = node("div", "", "rp-rv-preview");
@@ -750,7 +795,7 @@
         }
       }
       function paintDelivered() {
-        const jobs = state.jobs.filter((job) => job.tab === "delivered");
+        const jobs = state.jobs.filter((job) => job.stage === "delivered");
         delBadge.textContent = `${jobs.length} 岗`;
         if (!jobs.length) {
           deliveredList.replaceChildren(emptyBlock("暂无归档记录", "完成投递归档后会在这里留档备查。"));
@@ -767,7 +812,7 @@
           const view = button("查看投递包", "rp-btn-sm rp-btn-ghost", "eye");
           view.addEventListener("click", () => openPackage(job));
           head.append(titleBox, view);
-          card.append(head);
+          card.append(head, outcomeControls(job));
           return card;
         }));
       }

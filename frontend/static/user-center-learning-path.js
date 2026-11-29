@@ -315,6 +315,9 @@
       const tasks = [];
       const actualAction = item.is_action || Boolean(item.deliverable && !item.is_roadmap);
       const taskNote = (task) => [
+        task.source_type === "mock_interview" ? `来源：模拟面试 · ${task.role} · ${task.question}` : "",
+        task.evidence ? `本人提供的成果（待核对）：${task.evidence}` : "",
+        task.schedule_reason || "",
         task.requirement ? `对应要求：${task.requirement}` : "",
         task.deliverable ? `交付物：${task.deliverable}` : "",
         task.acceptance_criteria ? `验收：${task.acceptance_criteria}` : "",

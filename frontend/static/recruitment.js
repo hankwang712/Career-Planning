@@ -183,7 +183,7 @@
   const STAGE_LABELS = {
     collected: "已导入", cleaned: "清洗通过", screened: "已初评", deep: "已深评",
     rewritten: "已改写", greeted: "打招呼已生成", approval: "待审批", queued: "待投递",
-    delivered: "已投递", rejected: "已淘汰", failed: "执行失败", reeval: "待重评"
+    delivered: "申请记录", rejected: "已淘汰", failed: "执行失败", reeval: "待重评"
   };
   const STAGE_ORDER = ["collected", "cleaned", "screened", "deep", "rewritten", "greeted", "approval", "queued", "delivered"];
   const IN_PROGRESS = new Set(["collected", "cleaned", "screened", "deep", "rewritten", "greeted"]);
@@ -281,6 +281,7 @@
     job.profile = raw.profile || "general";
     job.stage = raw.stage || "collected";
     job.followStatus = raw.follow_status || "";
+    job.applicationStatus = raw.application_status || "pending";
     job.grade = gradeOf(raw.grade);
     const score = raw.score ?? null;
     job.score = score != null && score !== "" && Number.isFinite(Number(score)) ? Number(score) : null;
@@ -399,7 +400,7 @@
       const isCleaning = step.key === "cleaning";
       const cleaningPending = isCleaning ? step.pending : 0;
       const pending = step.key === "delivering" ? (delivery.get("ready") || 0) : step.waiting ? step.count : cleaningPending;
-      const count = step.key === "delivering" ? (delivery.get("delivered") || 0) : step.waiting ? 0 : step.count;
+      const count = step.key === "delivering" ? (delivery.get("prepared") || 0) : step.waiting ? 0 : step.count;
       let cardState = "idle", label = "未开始";
       if (activeRailRuns.has(step.run) || (isCleaning && cleaningRun)) [cardState, label] = ["active", "执行中"];
       else if (needsConfig(step)) [cardState, label] = ["blocked", "待配置"];
@@ -837,7 +838,7 @@
       const queuedJobs = state.jobs.filter((j) => j.tab === "queued");
       bar.dataset.tone = "accent";
       bar.append(node("p", `${counts.queued} 个岗位已通过审批，进入待投递队列。`));
-      addButton(`立即执行投递（${queuedJobs.length}）`, "rp-btn-accent", () => deliverJobs(queuedJobs), "send");
+      addButton(`准备申请材料（${queuedJobs.length}）`, "rp-btn-accent", () => deliverJobs(queuedJobs), "send");
       bar.append(node("p", "投递为本地 dry-run：生成投递包并导出，不连接外部招聘平台。", "rp-banner-note"));
     } else if (state.tab === "approval" && counts.approval > 0) {
       const approvalJobs = state.jobs.filter((j) => j.tab === "approval");
@@ -967,7 +968,7 @@
       );
     } else if (tab === "queued") {
       actions.append(
-        actionButton("投递", "rp-btn-accent", () => deliverJobs([job]), "send"),
+        actionButton("准备材料", "rp-btn-accent", () => deliverJobs([job]), "send"),
         actionButton("终止", "rp-btn-ghost", () => abandonDelivery(job), "stop")
       );
     } else if (tab === "delivered") {
@@ -1534,26 +1535,28 @@
     state.bulkBusy = true;
     renderTabBanner();
     const ids = jobs.map((job) => ({ source: job.source, url_key: job.url_key }));
-    const before = jobs.map((job) => ({ job, stage: job.stage, tab: job.tab, followStatus: job.followStatus }));
+    const before = jobs.map((job) => ({ job, stage: job.stage, tab: job.tab, followStatus: job.followStatus,
+      applicationStatus: job.applicationStatus }));
     for (const job of jobs) {
       const from = job.tab;
-      job.stage = "delivered"; job.tab = job.saved ? "saved" : "delivered"; job.followStatus = "已投递";
+      job.stage = "delivered"; job.tab = job.saved ? "saved" : "delivered"; job.followStatus = "材料已准备"; job.applicationStatus = "prepared";
       adjustCounts(from, job.tab);
     }
     renderBoard();
     return pipelineApi("/deliver_dry", { ids })
       .then((result) => {
-        const delivered = result?.delivered ?? jobs.length;
+        const prepared = result?.prepared ?? jobs.length;
         const failed = result?.failed ?? 0;
         toast(failed
-          ? `dry-run 投递完成：${delivered} 成功，${failed} 失败（已入失败台账）。`
-          : `dry-run 投递完成：${delivered} 个岗位已生成投递包。`, failed ? "warning" : "success");
+          ? `申请材料准备完成：${prepared} 成功，${failed} 失败。`
+          : `${prepared} 个岗位已生成申请材料。`, failed ? "warning" : "success");
         void refresh({ silent: true });
       })
       .catch((error) => {
         for (const item of before) {
           const optimistic = item.job.tab;
           item.job.stage = item.stage; item.job.tab = item.tab; item.job.followStatus = item.followStatus;
+          item.job.applicationStatus = item.applicationStatus;
           adjustCounts(optimistic, item.tab);
         }
         renderBoard();

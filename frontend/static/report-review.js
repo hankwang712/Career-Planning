@@ -161,11 +161,26 @@
     }
   }
 
+  function decisionEvidence(snapshot) {
+    const labels = { supported: "已有证据支持", partial: "部分证据支持", evidence_missing: "需要补充经历", confirmed_gap: "已确认需要练习", unknown: "暂时无法判断" };
+    const evidence = (items, title) => (items || []).length
+      ? `<div class="report-decision-quotes"><strong>${title}</strong>${items.map((item) => `<blockquote>${esc(item.quote)}<small>来源 ${esc(item.source_id)}</small></blockquote>`).join("")}</div>` : "";
+    return (snapshot.review.assessments || []).map((assessment) => {
+      const target = snapshot.review.targets.find((item) => item.target_id === assessment.target_id);
+      const checks = (assessment.checks || []).map((check) => {
+        const question = check.status === "evidence_missing" ? "可以补充你亲手做过的事情、过程和成果，在确认步骤中说明。"
+          : check.status === "confirmed_gap" ? "规划时优先安排与这项要求对应的练习和交付成果。" : "";
+        return `<details class="report-decision-check"><summary>${esc(check.requirement)} · ${esc(labels[check.status] || labels.unknown)}</summary><p>${esc(check.reasoning)}</p>${evidence(check.job_evidence, "岗位要求原文")}${evidence(check.candidate_evidence, "你的经历原文")}${question ? `<p>${question}</p>` : ""}</details>`;
+      }).join("");
+      return `<section class="report-decision-target"><h4>${esc(target?.title || assessment.target_id)} · ${esc(DECISIONS[assessment.decision] || "待确认")}</h4><p>${esc(assessment.conclusion)}</p>${checks}</section>`;
+    }).join("");
+  }
+
   function mount(container, snapshot, { onSubmit, active = false }) {
     reset();
     const count = stepsFor(snapshot).filter((step) => step.kind === "question").length;
     container.innerHTML = `<div class="report-review-overview"><div><span class="report-input-step">03 · 确认与计划</span><h3>分析已完成，确认后继续</h3><p>${count ? `只需补充 ${count} 项尚未明确的信息，可逐条跳过。` : "无需额外补充，选择准备时间即可继续。"}</p></div><button type="button" class="report-launch-primary" data-review-open>继续确认</button></div>
-      <details class="report-review-analysis"><summary>查看职业决策依据</summary><p>${esc(snapshot.review.summary || "")}</p>${(snapshot.review.assessments || []).map((item) => `<p>${esc(item.conclusion)}</p>`).join("")}</details>`;
+      <details class="report-review-analysis"><summary>查看职业决策依据</summary><p>${esc(snapshot.review.summary || "")}</p>${decisionEvidence(snapshot)}</details>`;
     const dialog = document.createElement("dialog");
     dialog.className = "report-review-dialog";
     dialog.setAttribute("aria-labelledby", "reportReviewCardTitle");
@@ -189,5 +204,5 @@
     autoOpen(active);
   }
 
-  window.ReportReview = { mount, open, close, reset, autoOpen, showError, stepsFor, responseFor };
+  window.ReportReview = { mount, open, close, reset, autoOpen, showError, stepsFor, responseFor, decisionEvidence };
 })();

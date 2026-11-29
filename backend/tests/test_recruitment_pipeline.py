@@ -267,7 +267,8 @@ def test_full_pipeline_heuristic_chain(server, make_account):
     assert custom_row["screen_payload"]["mode"] == "heuristic"
     funnel = owner.get(PIPE + "/funnel").get_json()
     by_key = {item["key"]: item["count"] for item in funnel["stages"]}
-    assert by_key == {"crawled": 4, "cleaned": 3, "evaluated": 3, "pending": 0, "ready": 0, "delivered": 0}
+    assert by_key == {"crawled": 4, "cleaned": 3, "evaluated": 3, "pending": 0, "ready": 0,
+                      "prepared": 0, "draft_filled": 0, "delivered": 0, "replied": 0, "interview": 0}
 
     deep = custom_row["deep_payload"]
     assert set(deep) >= {"extracted_skills", "ats_ability_analysis", "resume_audit", "dream_picture",
@@ -310,17 +311,45 @@ def test_full_pipeline_heuristic_chain(server, make_account):
     response = owner.post(PIPE + "/deliver_dry", json={"ids": [custom, mass]})
     assert response.status_code == 200
     body = response.get_json()
-    assert body["delivered"] == 2 and body["failed"] == 0
+    assert body["prepared"] == 2 and body["delivered"] == 0 and body["failed"] == 0
     assert len(body["packages"]) == 2
     package = next(item for item in body["packages"] if item["url_key"] == custom["url_key"])
     assert package["resume_markdown"] and package["greeting"] and package["mode"] == "dry-run"
-    assert job(owner, custom)["stage"] == "delivered" and job(owner, custom)["follow_status"] == "已投递"
+    assert job(owner, custom)["stage"] == "delivered" and job(owner, custom)["follow_status"] == "材料已准备"
     assert job(owner, mass)["stage"] == "delivered"
 
+    # Old dry-run archives also remain prepared until the user confirms sending.
+    from services import db, recruitment_pipeline
+    with server.app.app_context():
+        with db._get_conn() as conn:
+            legacy = job(owner, custom)["delivery_payload"]
+            legacy.update(status="delivered", delivered_at=time.time())
+            conn.execute("UPDATE recruitment_pipeline SET delivery_payload=? WHERE owner=? AND source=? AND url_key=?",
+                         (json.dumps(legacy), owner.email, custom["source"], custom["url_key"]))
+        assert recruitment_pipeline.planning_outcome_context(owner.email) == []
+    assert job(owner, custom)["application_status"] == "prepared"
     funnel = owner.get(PIPE + "/funnel").get_json()
     by_key = {item["key"]: item["count"] for item in funnel["stages"]}
-    assert by_key["delivered"] == 2 and by_key["ready"] == 0 and by_key["pending"] == 1
-    assert funnel["delivery_rate"] == round(2 / 3 * 100)
+    assert by_key["prepared"] == 2 and by_key["delivered"] == 0 and by_key["ready"] == 0 and by_key["pending"] == 1
+    assert funnel["delivery_rate"] == 0
+    assert owner.post(PIPE + "/application-outcome", json={**custom, "outcome": "replied"}).status_code == 409
+    assert owner.post(PIPE + "/application-outcome", json={**custom, "outcome": "sent"}).status_code == 200
+    sent_at = job(owner, custom)["delivery_payload"]["sent_confirmed_at"]
+    assert owner.post(PIPE + "/application-outcome", json={**custom, "outcome": "sent"}).status_code == 200
+    assert job(owner, custom)["delivery_payload"]["sent_confirmed_at"] == sent_at
+    assert owner.post(PIPE + "/application-outcome", json={**custom, "outcome": "replied"}).status_code == 200
+    assert owner.post(PIPE + "/application-outcome", json={**custom, "outcome": "interview"}).status_code == 200
+    funnel = owner.get(PIPE + "/funnel").get_json()
+    by_key = {item["key"]: item["count"] for item in funnel["stages"]}
+    assert by_key["delivered"] == by_key["replied"] == by_key["interview"] == 1
+    assert funnel["delivery_rate"] == round(1 / 3 * 100)
+    assert job(owner, custom)["application_status"] == "interview"
+    other = make_account("pipeline-other-outcomes")
+    assert other.post(PIPE + "/application-outcome", json={**custom, "outcome": "sent"}).status_code == 404
+    with server.app.app_context():
+        observations = recruitment_pipeline.planning_outcome_context(owner.email)
+        assert len(observations) == 1 and observations[0]["status"] == "interview"
+        assert recruitment_pipeline.planning_outcome_context(other.email) == []
     counts = owner.get(PIPE + "/jobs").get_json()["counts"]
     assert sum(counts[tab] for tab in ("rejected", "in_progress", "reeval", "approval", "queued", "delivered", "failed")) == counts["all"]
 
@@ -492,7 +521,7 @@ def test_stop_at_review_false_auto_delivers(server, make_account):
     run(owner, "clean")
     run(owner, "screen")
     result = run(owner, "greet")
-    assert result["counts"]["delivered"] == 1
+    assert result["counts"]["prepared"] == 1 and result["counts"]["delivered"] == 0
     assert job(owner, identity)["stage"] == "delivered"
 
 

@@ -535,6 +535,48 @@
     }
   }
 
+  function appendGrowth(panel, question, answer) {
+    const task = interview.growth_tasks?.[question.id];
+    const details = el("details");
+    details.open = Boolean(task);
+    details.className = "mi-growth";
+    details.append(el("summary", task ? "继续本周成长任务" : "把这道题加入成长规划"));
+    const fields = {};
+    const values = {
+      title: ["任务", task?.title || answer.evaluation?.suggestions?.[0] || `核对经历并重答：${question.text}`],
+      deliverable: ["交付物", task?.deliverable || "一份相关的真实经历说明或练习记录，以及重新作答录音或文本"],
+      acceptance_criteria: ["验收标准", task?.acceptance_criteria || "对照题目说明自己的操作、依据和结果，引用真实材料并解释尚未解决的问题"],
+      hours: ["本任务预计小时", task?.hours || 1],
+      weekly_hours: ["每周面试练习预算（小时）", interview.weekly_hours || 4],
+      evidence: ["成果说明或链接（本人提供，待核对）", task?.evidence || ""]
+    };
+    for (const [key, [label, value]] of Object.entries(values)) {
+      const wrapper = el("label", label);
+      const numeric = key === "hours" || key === "weekly_hours";
+      const input = el(numeric ? "input" : "textarea");
+      input.value = value;
+      if (numeric) { input.type = "number"; input.min = "0.25"; input.max = "168"; input.step = "0.25"; }
+      else { input.rows = key === "evidence" ? 3 : 2; input.maxLength = key === "evidence" ? 4000 : key === "title" ? 200 : 1000; }
+      wrapper.append(input);
+      details.append(wrapper);
+      fields[key] = input;
+    }
+    if (task) {
+      details.append(el("p", `${task.phase} · ${task.schedule_reason}`, "mi-muted"));
+      const link = el("a", "在成长规划中查看任务", "mi-link");
+      link.href = "/user-center#plan-workspace";
+      details.append(link);
+    }
+    details.append(button("保存任务与成果", () => perform("正在保存成长任务…", async () => {
+      const payload = Object.fromEntries(Object.entries(fields).map(([key, input]) => [key, input.value]));
+      acceptInterview(await request(`/${interview.id}/answers/${question.id}/growth`, "POST", payload));
+    })));
+    if (task?.evidence) {
+      details.append(button("带着成果重练同一题", () => reportAction(interview.id, question.id, "/retry", "正在准备复练…", "POST")));
+    }
+    panel.append(details);
+  }
+
   function reviewCard(question, answer, number) {
     const card = el("article", undefined, "mi-card mi-review");
     card.id = `miReview-${question.id}`;
@@ -595,6 +637,7 @@
     feedback.append(el("h4", "题目反馈"));
     appendEvaluation(feedback, answer.evaluation, media);
     appendRewrite(feedback, question, answer);
+    appendGrowth(feedback, question, answer);
     grid.append(recording, feedback);
     card.append(grid);
     return card;
@@ -616,6 +659,9 @@
       comparison.append(el("p", `上次 ${before} → 本次 ${interview.score === null ? "待评分" : interview.score + " 分"}`));
       const details = el("details");
       details.append(el("summary", "查看上次作答"), el("p", previous.text || "无转写", "mi-pre"));
+      if (previous.practice_evidence) {
+        details.append(el("h4", "本次复练前提交的成果（本人提供，待核对）"), el("p", previous.practice_evidence, "mi-pre"));
+      }
       comparison.append(details);
       cards.append(comparison);
     }

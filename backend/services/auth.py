@@ -82,7 +82,7 @@ def init_app(app):
             return jsonify(message="请求来源不受支持。"), 403
         path = request.path
         if not path.startswith(("/api/career-profile", "/api/job-market", "/api/system-settings/",
-                                "/api/resume-editor/", "/api/mock-interviews")):
+                                "/api/resume-editor/", "/api/mock-interviews", "/api/career-discovery")):
             return None
         limit = {
             "/api/resume-editor/import": 13 * 1024 * 1024,
@@ -105,7 +105,7 @@ def init_app(app):
     def protect_workspace_responses(response):
         private_prefixes = ("/api/workspace", "/api/bootstrap", "/api/user-state/", "/api/resume/", "/api/career-report/",
                             "/api/career-profile", "/api/job-market", "/api/profile-portrait", "/api/system-settings/",
-                            "/api/resume-editor/", "/api/mock-interviews", "/mock-interview",
+                            "/api/resume-editor/", "/api/mock-interviews", "/api/career-discovery", "/mock-interview",
                             "/user-center/resumes", "/recruitment", "/app_data/")
         if request.path.startswith(private_prefixes):
             response.headers["Cache-Control"] = "no-store"

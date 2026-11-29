@@ -91,7 +91,7 @@
                         <span class="rp-roundpill">本轮</span>
                     </div>
                     <div class="rp-funnel-rate">
-                        <span>综合投递率</span>
+                        <span>确认发送率</span>
                         <strong id="rpDeliveryRate" class="rp-rate dr-count">—</strong>
                     </div>
                 </header>
@@ -152,7 +152,7 @@
                     {% for key, label in [
                         ('all', '全部'), ('review', '待核实'), ('rejected', '淘汰'), ('in_progress', '评估·改写·投递中'),
                         ('reeval', '待重评'), ('approval', '待审批'), ('queued', '待投递'),
-                        ('delivered', '已投递'), ('failed', '执行失败')
+                        ('delivered', '申请记录'), ('failed', '执行失败')
                     ] %}
                     <button type="button" class="rp-tab" data-tab="{{ key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">
                         {{ label }} <span class="rp-tab-count" data-tab-count aria-hidden="true"></span>

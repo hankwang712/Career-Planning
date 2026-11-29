@@ -104,3 +104,39 @@ def test_media_only_answer_survives_transcription_failure(make_account, monkeypa
     answer = response.get_json()["answers"][qid]
     assert not answer["text"] and not answer["evaluation"] and answer["media"]
     assert account.post(f"{path}/transcribe").status_code == 502
+
+
+def test_growth_task_is_preserved_and_repractice_carries_unverified_evidence(make_account):
+    from services.report.tracker import _build_career_report_tracker
+    from services.user_state import _load_user_state
+
+    account = make_account("growth-practice")
+    outsider = make_account("growth-outsider")
+    session = account.post(mock_interview.API, json={
+        "role": "数据分析", "questions": ["如何核对数据？"],
+    }).get_json()
+    answer_path = f"{mock_interview.API}/{session['id']}/answers/{session['current']}"
+    account.post(answer_path, json={"text": "我对照了原始记录"})
+    payload = {"title": "核对并解释一份数据", "deliverable": "核对记录",
+               "acceptance_criteria": "解释一次差异的来源", "hours": 3, "weekly_hours": 2,
+               "evidence": "本人记录：发现重复数据"}
+    assert outsider.post(answer_path + "/growth", json=payload).status_code == 404
+    state = account.post(answer_path + "/growth", json=payload).get_json()
+    task = state["growth_tasks"][session["current"]]
+    assert task["week"] == 1 and task["end_week"] == 2
+    assert task["evidence_status"] == "self_reported" and task["source_answer"] == "我对照了原始记录"
+    payload["weekly_hours"] = 1
+    updated = account.post(answer_path + "/growth", json=payload).get_json()
+    assert updated["growth_tasks"][session["current"]]["end_week"] == 3
+    assert len(updated["growth_tasks"]) == 1
+    assert account.post(answer_path + "/growth", json={**payload, "hours": "nan"}).status_code == 400
+    tracker = _load_user_state(account.email)["career_report"]["tracker"]
+    rebuilt = _build_career_report_tracker({"meta": {"report_id": "new-report"}}, tracker)
+    assert rebuilt["plan_items"][0]["id"] == task["id"]
+    assert rebuilt["plan_items"][0]["evidence"] == payload["evidence"]
+    assert account.post("/api/career-report/tracker/item", json={
+        "item_type": "plan", "item_id": task["id"], "status": "done",
+    }).status_code == 200
+    retry = account.post(answer_path + "/retry").get_json()
+    assert retry["retry_of"]["practice_evidence"] == payload["evidence"]
+    assert retry["retry_of"]["evidence_status"] == "self_reported"

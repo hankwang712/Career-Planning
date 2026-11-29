@@ -1,6 +1,49 @@
 """Keep current form preferences separate from historical experience facts."""
 
 
+def append_learning_context(request, state, owner=None):
+    """Carry attributable practice observations into the next decision without certifying skills."""
+    request = dict(request)
+    tracker = (state.get("career_report") or {}).get("tracker") or {}
+    observations = []
+    for item in tracker.get("plan_items") or []:
+        if not isinstance(item, dict) or item.get("source_type") != "mock_interview":
+            continue
+        observations.append({
+            "source_session": item.get("source_session"),
+            "source_question": item.get("source_question"),
+            "question": item.get("question"),
+            "original_answer": str(item.get("source_answer") or "")[:800],
+            "task": item.get("title"),
+            "status": item.get("status"),
+            "submitted_evidence": str(item.get("evidence") or "")[:1200],
+            "evidence_status": item.get("evidence_status") or "missing",
+        })
+    if owner:
+        from services.recruitment_pipeline import planning_outcome_context
+
+        observations = observations[-4:]
+        for outcome in planning_outcome_context(owner)[-4:]:
+            observations.append({"application_observation": outcome,
+                                 "interpretation": "用户确认的申请结果；回复或面试不等同于录用，无回复不推断为拒绝。"})
+    if not observations:
+        return request
+    import json
+
+    evidence = str(request.get("additional_evidence") or "")
+    prefix = "\n历史面试与练习记录（用户提交，能力仍需核对；任务完成状态不等同于能力验证）：\n"
+    remaining = 20000 - len(evidence) - len(prefix)
+    if remaining > 0:
+        records = []
+        for observation in observations[-8:]:
+            line = json.dumps(observation, ensure_ascii=False)
+            if len("\n".join(records + [line])) > remaining:
+                break
+            records.append(line)
+        request["additional_evidence"] = evidence + prefix + "\n".join(records)
+    return request
+
+
 def apply_report_memory(request, memory):
     request = dict(request)
     # An explicitly empty field is a user choice, not a request to restore history.

@@ -14,7 +14,7 @@ from services import db, llm_env, personality
 from services.appctx import get_app
 from services.llm_calls import call_markdown_chat
 from services.report import build_stage_progress, CAREER_REPORT_STAGE_DEFS, empty_report_state
-from services.report.context import apply_report_memory
+from services.report.context import apply_report_memory, append_learning_context
 from services.report.enhancements import PORTRAIT_PROMPT_PIPELINE_VERSION
 from services.report.exporters import (
     export_markdown_to_docx_bytes,
@@ -257,6 +257,7 @@ def api_career_report_generate_start():
             shared_memory = dict(get_app().extensions["chat_service"].career_context(username))
             shared_memory["personality"] = personality.describe(personality.collect(state))
             workflow_request = apply_report_memory(workflow_request, shared_memory)
+            workflow_request = append_learning_context(workflow_request, state, username)
             profile_payload["report_city_memory"] = [
                 {"id": row["id"], "value": row["value"]}
                 for row in get_app().extensions["chat_service"].store.memory_snapshot(username)[1]
@@ -1048,49 +1049,58 @@ def api_career_report_tracker_item():
     if item_type not in {"plan", "checkpoint"} or not item_id:
         return jsonify({"message": "请指定 item_type 和 item_id。"}), 400
 
-    bundle = _read_career_report_bundle(user["username"])
-    if not isinstance(bundle, dict) or not bundle.get("meta"):
-        return jsonify({"message": "当前还没有可更新的职业规划报告。"}), 404
-
-    state, report_state, tracker = _sync_career_report_tracker_state(user["username"], bundle)
-    if not isinstance(tracker, dict):
-        return jsonify({"message": "当前职业报告尚未完成初始化。"}), 409
-
-    key = "plan_items" if item_type == "plan" else "checkpoints"
-    allow_doing = item_type == "plan"
-    safe_status = _normalize_tracker_status(status, allow_doing=allow_doing)
-    items = tracker.get(key) if isinstance(tracker.get(key), list) else []
-    matched = False
-    now_text = _career_tracker_now()
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        if str(item.get("id") or "") != item_id:
-            continue
-        matched = True
-        item["status"] = safe_status
-        item["updated_at"] = now_text
-        if safe_status == "doing":
-            item["started_at"] = str(item.get("started_at") or now_text)
-            item["completed_at"] = ""
-        elif safe_status == "done":
-            if allow_doing:
-                item["started_at"] = str(item.get("started_at") or now_text)
-            item["completed_at"] = str(item.get("completed_at") or now_text)
+    with APP_DATA_LOCK:
+        bundle = _read_career_report_bundle(user["username"])
+        if isinstance(bundle, dict) and bundle.get("meta"):
+            state, report_state, tracker = _sync_career_report_tracker_state(user["username"], bundle)
         else:
-            if allow_doing:
-                item["started_at"] = ""
-            item["completed_at"] = ""
-        break
+            state = _load_user_state(user["username"])
+            report_state = state.get("career_report") or {}
+            tracker = report_state.get("tracker")
+            if not isinstance(tracker, dict):
+                return jsonify({"message": "当前还没有可更新的成长任务。"}), 404
+        if not isinstance(tracker, dict):
+            return jsonify({"message": "当前职业报告尚未完成初始化。"}), 409
 
-    if not matched:
-        return jsonify({"message": "未找到对应的职业档案条目。"}), 404
+        key = "plan_items" if item_type == "plan" else "checkpoints"
+        allow_doing = item_type == "plan"
+        safe_status = _normalize_tracker_status(status, allow_doing=allow_doing)
+        items = tracker.get(key) if isinstance(tracker.get(key), list) else []
+        matched = False
+        now_text = _career_tracker_now()
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            if str(item.get("id") or "") != item_id:
+                continue
+            matched = True
+            item["status"] = safe_status
+            item["updated_at"] = now_text
+            if safe_status == "doing":
+                item["started_at"] = str(item.get("started_at") or now_text)
+                item["completed_at"] = ""
+            elif safe_status == "done":
+                if allow_doing:
+                    item["started_at"] = str(item.get("started_at") or now_text)
+                item["completed_at"] = str(item.get("completed_at") or now_text)
+            else:
+                if allow_doing:
+                    item["started_at"] = ""
+                item["completed_at"] = ""
+            break
 
-    tracker = _build_career_report_tracker(bundle, tracker)
-    report_state["tracker"] = tracker
-    state["career_report"] = report_state
-    _save_user_state(user["username"], state)
-    return jsonify({"tracker": tracker, "state": _public_career_report_state(report_state)})
+        if not matched:
+            return jsonify({"message": "未找到对应的职业档案条目。"}), 404
+
+        if isinstance(bundle, dict) and bundle.get("meta"):
+            tracker = _build_career_report_tracker(bundle, tracker)
+        else:
+            from services.report.tracker import _refresh_tracker_progress
+            _refresh_tracker_progress(tracker)
+        report_state["tracker"] = tracker
+        state["career_report"] = report_state
+        _save_user_state(user["username"], state)
+        return jsonify({"tracker": tracker, "state": _public_career_report_state(report_state)})
 
 
 @blueprint.route("/api/career-report/export", methods=["GET"])

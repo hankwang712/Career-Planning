@@ -4,11 +4,25 @@ import re
 from datetime import datetime
 
 from services.report.store import _list_career_report_version_summaries, CAREER_REPORT_EXPORT_FORMATS
-from services.user_state import _load_user_state, _save_user_state
+from services.user_state import APP_DATA_LOCK, _load_user_state, _save_user_state
 
 
 def _career_tracker_now():
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _refresh_tracker_progress(tracker):
+    items = tracker.get("plan_items") or []
+    parents = {item.get("parent_phase") for item in items if item.get("is_task")}
+    actions = [item for item in items if item.get("is_task") or item.get("is_action")
+               or (item.get("is_phase") and item.get("id") not in parents and not item.get("is_roadmap"))]
+    checkpoints = tracker.get("checkpoints") or []
+    done = sum(item.get("status") == "done" for item in actions + checkpoints)
+    doing = sum(item.get("status") == "doing" for item in actions)
+    total = len(actions) + len(checkpoints)
+    tracker.update(completed_count=done, doing_count=doing, total_count=total,
+                   completion_rate=round((done + doing * .5) / total * 100) if total else 0,
+                   next_focus=next((item.get("title", "") for item in actions if item.get("status") != "done"), ""))
 
 
 def _normalize_tracker_score(value):
@@ -99,6 +113,9 @@ def _build_career_report_tracker(bundle, existing_tracker=None, current_capabili
         return None
 
     existing = existing_tracker if isinstance(existing_tracker, dict) else {}
+    interview_items = [dict(item) for item in existing.get("plan_items", [])
+                       if isinstance(item, dict) and item.get("source_type") == "mock_interview"]
+    weekly_hours = existing.get("weekly_hours")
     if str(existing.get("report_id") or "") != report_id:
         existing = {}
     phase_plan = bundle.get("phase_plan") if isinstance(bundle.get("phase_plan"), dict) else {}
@@ -200,6 +217,8 @@ def _build_career_report_tracker(bundle, existing_tracker=None, current_capabili
                     "conditional": bool(task.get("conditional")),
                 }
             )
+
+    plan_items.extend(interview_items)
 
     checkpoints = []
     for index, item in enumerate(phase_plan.get("checkpoints") or []):
@@ -355,6 +374,7 @@ def _build_career_report_tracker(bundle, existing_tracker=None, current_capabili
             "stable_count": stable_count,
         },
         "plan_items": plan_items,
+        "weekly_hours": weekly_hours,
         "checkpoints": checkpoints,
         "ability_growth": ability_growth,
         "versions": versions,
@@ -363,29 +383,30 @@ def _build_career_report_tracker(bundle, existing_tracker=None, current_capabili
 
 
 def _sync_career_report_tracker_state(username, bundle, current_capabilities=None):
-    state = _load_user_state(username)
-    report_state = state.get("career_report") if isinstance(state.get("career_report"), dict) else {}
-    tracker = _build_career_report_tracker(bundle, report_state.get("tracker"), current_capabilities)
-    if isinstance(tracker, dict):
-        tracker["versions"] = _list_career_report_version_summaries(username)[:6]
-    meta = bundle.get("meta") if isinstance(bundle, dict) and isinstance(bundle.get("meta"), dict) else {}
+    with APP_DATA_LOCK:
+        state = _load_user_state(username)
+        report_state = state.get("career_report") if isinstance(state.get("career_report"), dict) else {}
+        tracker = _build_career_report_tracker(bundle, report_state.get("tracker"), current_capabilities)
+        if isinstance(tracker, dict):
+            tracker["versions"] = _list_career_report_version_summaries(username)[:6]
+        meta = bundle.get("meta") if isinstance(bundle, dict) and isinstance(bundle.get("meta"), dict) else {}
 
-    if meta and str(report_state.get("status") or "") not in {"running", "queued", "waiting_input", "failed"}:
-        report_state.update(
-            {
-                "status": "ready",
-                "report_id": str(meta.get("report_id") or report_state.get("report_id") or ""),
-                "generated_at": str(meta.get("generated_at") or report_state.get("generated_at") or ""),
-                "focus_role_id": str(meta.get("focus_role_id") or report_state.get("focus_role_id") or ""),
-                "title": str(meta.get("title") or report_state.get("title") or ""),
-                "summary": str(meta.get("summary") or report_state.get("summary") or ""),
-                "export_formats": list(CAREER_REPORT_EXPORT_FORMATS),
-            }
-        )
+        if meta and str(report_state.get("status") or "") not in {"running", "queued", "waiting_input", "failed"}:
+            report_state.update(
+                {
+                    "status": "ready",
+                    "report_id": str(meta.get("report_id") or report_state.get("report_id") or ""),
+                    "generated_at": str(meta.get("generated_at") or report_state.get("generated_at") or ""),
+                    "focus_role_id": str(meta.get("focus_role_id") or report_state.get("focus_role_id") or ""),
+                    "title": str(meta.get("title") or report_state.get("title") or ""),
+                    "summary": str(meta.get("summary") or report_state.get("summary") or ""),
+                    "export_formats": list(CAREER_REPORT_EXPORT_FORMATS),
+                }
+            )
 
-    if tracker:
-        report_state["tracker"] = tracker
-        state["career_report"] = report_state
-        _save_user_state(username, state)
+        if tracker:
+            report_state["tracker"] = tracker
+            state["career_report"] = report_state
+            _save_user_state(username, state)
 
-    return state, report_state, tracker
+        return state, report_state, tracker

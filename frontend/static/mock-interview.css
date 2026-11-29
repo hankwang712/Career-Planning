@@ -132,6 +132,9 @@
 .mi-review ul { padding-left: 18px; margin: 5px 0; }
 .mi-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .mi-review details { margin-top: 12px; border-top: 1px solid var(--mi-line); padding-top: 9px; }
+.mi-growth label { display: block; margin-top: 12px; font-size: .89rem; }
+.mi-growth input { display: block; width: 100%; margin-top: 6px; padding: 10px; border: 1px solid var(--mi-line); border-radius: 8px; background: white; }
+.mi-growth > button, .mi-growth > a { margin-top: 12px; margin-right: 8px; }
 .mi-score-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 5px; margin: 8px 0; }
 .mi-score-grid > div { padding: 7px; border-radius: 6px; background: #f2f5fe; text-align: center; }
 .mi-score-grid dt { font-size: .75rem; color: var(--mi-muted); }

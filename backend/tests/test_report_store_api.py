@@ -187,3 +187,27 @@ def test_deleting_the_current_version_promotes_the_archived_one(seeded):
     account.delete("/api/career-report/version", json={"report_id": "r-first"})
     assert account.get("/api/career-report/current").get_json()["data"] is None
     assert account.delete("/api/career-report/version", json={"report_id": "r-first"}).status_code == 404
+
+
+def test_next_report_retains_practice_and_application_observations(monkeypatch):
+    from services.report.context import append_learning_context
+    from services import recruitment_pipeline
+
+    monkeypatch.setattr(recruitment_pipeline, "planning_outcome_context", lambda owner: [
+        {"title": "Target role", "status": "replied", "confirmation_source": "user"}
+    ])
+    state = {"career_report": {"tracker": {"plan_items": [{
+        "source_type": "mock_interview", "source_session": "session-one",
+        "source_question": "question-one", "source_answer": "Original answer",
+        "title": "Explain a project", "evidence": "Practice notes",
+        "evidence_status": "self_reported", "status": "done",
+    }]}}}
+    original = {"additional_evidence": "Current facts", "preferences": "Current city"}
+    result = append_learning_context(original, state, "student")
+    assert result["additional_evidence"].startswith("Current facts")
+    assert "Practice notes" in result["additional_evidence"]
+    assert '"evidence_status": "self_reported"' in result["additional_evidence"]
+    assert '"status": "replied"' in result["additional_evidence"]
+    assert result["preferences"] == "Current city"
+    assert original["additional_evidence"] == "Current facts"
+    assert len(append_learning_context({"additional_evidence": "x" * 20000}, state, "student")["additional_evidence"]) == 20000

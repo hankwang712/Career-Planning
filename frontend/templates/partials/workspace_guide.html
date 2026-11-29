@@ -5,10 +5,10 @@
     </header>
     <ol class="ca-guide-steps">
         <li><div class="ca-step-number">1</div><div>
-            <h3>配置对话模型 <span class="ca-tag required">使用 AI 时必填</span></h3>
-            <p>填写 API Key、接口地址和模型名称。岗位浏览和测评可直接使用，技能向量按需配置。</p>
-            <p id="workspaceGuideModelStatus" class="ca-tag" aria-live="polite">正在检查模型配置…</p>
-            <a class="ca-button primary" href="/system-settings" onclick="closeWorkspaceGuide()">去系统配置 →</a>
+            <h3>从现在的困惑开始</h3>
+            <p>还没确定方向时，先讲一件你做过的事。已有目标时，可以直接探索岗位。</p>
+            <button class="ca-button primary" type="button" data-open-discovery onclick="closeWorkspaceGuide()">探索职业方向 →</button>
+            <a class="ca-button" href="{{ url_for('recruitment.page') }}">我已有目标 →</a>
         </div></li>
         <li><div class="ca-step-number">2</div><div>
             <h3>整理简历</h3><p>导入已有简历，或补充教育与项目经历。</p>
@@ -27,8 +27,9 @@
             <button type="button" class="ca-button" data-guide-section="report">打开报告工作区 →</button>
         </div></li>
         <li><div class="ca-step-number">6</div><div>
-            <h3>浏览行业快报</h3><p>按行业、就业和职业成长等分类查看资讯。</p>
-            <button type="button" class="ca-button" data-guide-section="dashboard" data-guide-target="careerNewsBoard">查看行业快报 →</button>
+            <h3>准备 AI 服务</h3><p>探索方向、报告和面试需要可用的对话模型。</p>
+            <p id="workspaceGuideModelStatus" class="ca-tag" aria-live="polite">正在检查模型配置…</p>
+            <a class="ca-button" href="/system-settings" onclick="closeWorkspaceGuide()">查看模型配置 →</a>
         </div></li>
     </ol>
     <footer class="ca-tools-heading ca-guide-footer">

@@ -353,3 +353,11 @@ details.report-setup-card:not([open]) .report-setup-toggle { transform: rotate(4
     .report-review-card h3 { font-size: 19px; }
     #report .report-resume-notice { padding: 20px 18px; }
 }
+
+.report-decision-target { margin-top: 18px; }
+.report-decision-target h4 { font-size: 14px; color: #304e68; }
+.report-decision-check { padding: 12px 0; border-bottom: 1px solid #e4ebf1; }
+.report-decision-check summary { line-height: 1.7; }
+.report-decision-quotes { margin: 12px 0; font-size: 13px; }
+.report-decision-quotes blockquote { margin: 8px 0; padding: 8px 12px; border-left: 2px solid #b5c9d9; white-space: pre-line; overflow-wrap: anywhere; }
+.report-decision-quotes small { display: block; margin-top: 5px; color: #6b7e92; }

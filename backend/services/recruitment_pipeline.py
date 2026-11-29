@@ -1169,6 +1169,49 @@ def _delivery_package(row):
             "greeting": greeting.get("text", ""), "mode": "dry-run", "generated_at": time.time()}
 
 
+def application_status(delivery):
+    """Only explicit user confirmation establishes an actual application."""
+    if delivery.get("interview_at"):
+        return "interview"
+    if delivery.get("replied_at"):
+        return "replied"
+    if delivery.get("sent_confirmed_at"):
+        return "sent"
+    if delivery.get("draft_status") == "draft_filled":
+        return "draft_filled"
+    if delivery.get("package"):
+        return "prepared"
+    return "pending"
+
+
+APPLICATION_LABELS = {"pending": "待准备", "prepared": "材料已准备", "draft_filled": "草稿已填入",
+                      "sent": "本人确认已发送", "replied": "收到招聘者回复", "interview": "进入面试"}
+
+
+def planning_outcome_context(owner):
+    """Return observed application results for replanning, scoped to the owner."""
+    rows = db._get_conn().execute("""
+        SELECT j.title, j.company, j.source, j.url_key, p.delivery_payload
+        FROM recruitment_pipeline p
+        JOIN recruitment_listings j USING(owner, source, url_key)
+        WHERE p.owner=? AND p.delivery_payload<>''
+        ORDER BY p.updated_at DESC LIMIT 200
+    """, (owner,)).fetchall()
+    observations = []
+    for row in rows:
+        delivery = _load(row["delivery_payload"])
+        if not delivery.get("sent_confirmed_at"):
+            continue
+        observations.append({"title": row["title"], "company": row["company"], "source": row["source"],
+                             "url_key": row["url_key"], "status": application_status(delivery),
+                             "sent_confirmed_at": delivery["sent_confirmed_at"],
+                             "replied_at": delivery.get("replied_at"),
+                             "interview_at": delivery.get("interview_at"), "confirmation_source": "user"})
+        if len(observations) == 30:
+            break
+    return observations
+
+
 def deliver_one(conn, owner, row, simulate="ok"):
     """模拟执行器：✅ 建档投递包；受控 ❌ 复刻失败分诊与重试语义。防重复发射锁。"""
     identity = (owner, row["source"], row["url_key"])
@@ -1189,11 +1232,12 @@ def deliver_one(conn, owner, row, simulate="ok"):
         if error is None:
             package = _delivery_package(row)
             _update(conn, owner, row["source"], row["url_key"], stage="delivered",
-                    follow_status=FOLLOW_DELIVERED, delivery_payload=_dump(
-                        {"status": "delivered", "package": package, "delivered_at": time.time(), "mode": "dry-run"}),
+                    follow_status="材料已准备", delivery_payload=_dump(
+                        {**_load(row["delivery_payload"]), "status": "prepared", "package": package,
+                         "prepared_at": time.time(), "mode": "dry-run"}),
                     failure_payload="", delivery_lock=0)
             return {"source": row["source"], "url_key": row["url_key"], "ok": True,
-                    "status": FOLLOW_DELIVERED, "package": package}
+                    "status": "材料已准备", "package": package}
         count = int(row["failure_count"] or 0) + 1
         kind = classify_failure(error)
         retryable = kind != "persistent" and count < MAX_AUTO_RETRIES
@@ -1566,7 +1610,7 @@ def run_greet(conn, owner, config, limit, target=None, style="standard", base_ov
 
     rows = [row for row in _pipeline_candidates(conn, owner, ("screened", "rewritten"), limit)
             if (row["stage"] == "rewritten") or row["review_type"] == "mass"]
-    counts = {"queued": 0, "approval": 0, "mass_review": 0, "delivered": 0}
+    counts = {"queued": 0, "approval": 0, "mass_review": 0, "prepared": 0, "delivered": 0}
     for row in rows:
         job, meta = _job_dict(row), _load(row["meta"])
         custom = row["review_type"] == "custom"
@@ -1613,7 +1657,7 @@ def run_greet(conn, owner, config, limit, target=None, style="standard", base_ov
                     follow_status=FOLLOW_READY, delivery_payload=_dump({"gate_ok": True, "reason": ""}))
             fresh = _job_material(conn, (owner, row["source"], row["url_key"]))
             result = deliver_one(conn, owner, fresh)
-            counts["delivered" if result.get("ok") else "approval"] += 1
+            counts["prepared" if result.get("ok") else "approval"] += 1
     return {"processed": len(rows), "counts": counts, "mode": "llm" if all(runtime) else "heuristic"}
 
 
@@ -1638,10 +1682,19 @@ def funnel_payload(conn, owner):
                              (owner,)).fetchone()[0]
     stages = dict(conn.execute("SELECT stage, count(*) FROM recruitment_pipeline WHERE owner=? GROUP BY stage",
                                (owner,)).fetchall())
-    pending, ready, delivered = stages.get("approval", 0), stages.get("queued", 0), stages.get("delivered", 0)
+    pending, ready = stages.get("approval", 0), stages.get("queued", 0)
+    deliveries = [_load(row[0]) for row in conn.execute(
+        "SELECT delivery_payload FROM recruitment_pipeline WHERE owner=?", (owner,))]
+    prepared = sum(bool(item.get("package")) for item in deliveries)
+    drafts = sum(item.get("draft_status") == "draft_filled" for item in deliveries)
+    delivered = sum(bool(item.get("sent_confirmed_at")) for item in deliveries)
+    replied = sum(bool(item.get("replied_at")) for item in deliveries)
+    interviews = sum(bool(item.get("interview_at")) for item in deliveries)
     tiles = (("crawled", "全网抓取", total), ("cleaned", "规则清洗", cleaned),
              ("evaluated", "AI评估", evaluated), ("pending", "待审批", pending),
-             ("ready", "待投递", ready), ("delivered", "成功投递", delivered))
+             ("ready", "待准备", ready), ("prepared", "材料已准备", prepared),
+             ("draft_filled", "草稿已填入", drafts), ("delivered", "本人确认已发送", delivered),
+             ("replied", "收到回复", replied), ("interview", "进入面试", interviews))
     return {"stages": [{"key": key, "label": label, "count": count, "unit": "条"} for key, label, count in tiles],
             "delivery_rate": round(delivered / max(evaluated, 1) * 100)}
 
@@ -1680,7 +1733,7 @@ def rail_payload(conn, owner, config):
         {"key": "review", "label": "人工审批", "desc": "投递闸拦截件自动进入审批",
          "config_state": "auto", "count": funnel["pending"]},
         {"key": "delivering", "label": "投递队列", "desc": "本地 dry-run 执行与投递包导出",
-         "config_state": "configured", "count": funnel["ready"] + funnel["delivered"]},
+         "config_state": "configured", "count": funnel["ready"] + funnel["prepared"]},
     ]
     return {"steps": steps, "warnings": [step["key"] for step in steps if step["config_state"] == "required_missing"],
             "resume_baseline": {"enabled": bool(baseline), "name": baseline["name"] if baseline else "",
@@ -1770,7 +1823,7 @@ def jobs_payload(conn, owner, tab, keyword, limit, offset, source=""):
     rows = conn.execute(f"""
         SELECT j.source, j.url_key, j.title, j.company, j.location, j.salary, j.url, j.experience, j.education,
                j.updated_at, p.stage, p.follow_status, p.review_type, p.grade, p.score, p.approval,
-               p.saved, p.saved_at,
+               p.saved, p.saved_at, p.delivery_payload,
                p.failure_payload, p.failure_count, p.meta, p.updated_at AS action_at,
                p.deep_payload<>'' AS has_deep, p.rewrite_payload<>'' AS has_rewrite, p.greeting_payload<>'' AS has_greeting,
                {cleaning.ZHILIAN_JD_MISSING} AS jd_missing,
@@ -1788,6 +1841,10 @@ def jobs_payload(conn, owner, tab, keyword, limit, offset, source=""):
     for row in rows:
         item = dict(row)
         item["meta"] = _load(item["meta"])
+        delivery = _load(item.pop("delivery_payload"))
+        item["application_status"] = application_status(delivery)
+        if item["application_status"] != "pending":
+            item["follow_status"] = APPLICATION_LABELS[item["application_status"]]
         item["failure"] = _load(item["failure_payload"])
         item.pop("failure_payload", None)
         semantic_payload = item.pop("semantic_reason_payload")
@@ -2053,7 +2110,40 @@ def register_routes(blueprint):
         if not item["cleaning_reason"]:
             item["cleaning_reason"] = ai.semantic_reason(semantic_payload)
         item["cleaning_status"] = item["cleaning_status"] or "unreviewed"
+        item["application_status"] = application_status(item["delivery_payload"])
+        if item["application_status"] != "pending":
+            item["follow_status"] = APPLICATION_LABELS[item["application_status"]]
         return jsonify(item)
+
+    @blueprint.post(API + "/application-outcome")
+    @_login_required
+    def pipeline_application_outcome():
+        payload = request.get_json(silent=True) or {}
+        identity = _identity(payload)
+        outcome = payload.get("outcome")
+        fields = {"sent": "sent_confirmed_at", "replied": "replied_at", "interview": "interview_at"}
+        if not identity or outcome not in fields:
+            return jsonify(message="请选择有效的求职结果。"), 400
+        owner = _current_user()["username"]
+        conn = db._get_conn()
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = _job_material(conn, (owner, *identity))
+            if not row:
+                return jsonify(message="岗位记录不存在。"), 404
+            delivery = _load(row["delivery_payload"])
+            if outcome != "sent" and not delivery.get("sent_confirmed_at"):
+                return jsonify(message="请先确认已向该岗位发送申请。"), 409
+            if outcome == "sent" and row["stage"] not in ("queued", "delivered"):
+                return jsonify(message="请先准备并确认申请材料。"), 409
+            field = fields[outcome]
+            delivery.setdefault(field, time.time())
+            delivery["confirmation_source"] = "user"
+            status = application_status(delivery)
+            delivery["status"] = status
+            _update(conn, owner, *identity, stage="delivered", follow_status=APPLICATION_LABELS[status],
+                    delivery_payload=_dump(delivery))
+        return jsonify(application_status=status, delivery=delivery)
 
     @blueprint.post(API + "/tasks/start")
     @_login_required
@@ -2335,7 +2425,9 @@ def register_routes(blueprint):
         result = recruitment_chrome.open_platform_draft_chat(row["source"], row["url"], greeting)
         if result.get("ok"):
             with conn:
-                prev = _load(row["delivery_payload"])
+                conn.execute("BEGIN IMMEDIATE")
+                current = _job_material(conn, (owner, *identity))
+                prev = _load(current["delivery_payload"])
                 _update(conn, owner, *identity,
                         delivery_payload=_dump({**prev, "draft_prepared_at": time.time(), "draft_status": "draft_filled"}))
         status_code = 200 if result.get("ok") else 409
@@ -2382,7 +2474,8 @@ def register_routes(blueprint):
             return Response("﻿" + output.getvalue(), mimetype="text/csv", headers={
                 "Content-Disposition": "attachment; filename=delivery-packages.csv"})
         return jsonify(results=results, packages=packages,
-                       delivered=sum(1 for result in results if result.get("ok")),
+                       prepared=sum(1 for result in results if result.get("ok")),
+                       delivered=0,
                        failed=sum(1 for result in results if not result.get("ok") and not result.get("skipped")))
 
     @blueprint.post(API + "/retry")

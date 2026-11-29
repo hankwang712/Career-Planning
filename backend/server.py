@@ -33,6 +33,7 @@ from services.chat.api import create_app as create_chat_app
 from services.chat.profile import build_background as build_chat_background
 from services.interview import create_blueprint as create_interview_blueprint
 from services.mock_interview import create_blueprint as create_mock_interview_blueprint
+from services.discovery import create_blueprint as create_discovery_blueprint
 from services.job_market.api import create_blueprint as create_job_market_blueprint
 from services.job_market.collector import Collector as JobMarketCollector
 from services.news import get_career_news_payload
@@ -125,6 +126,7 @@ _auth.init_app(app)
 app.register_blueprint(workspace_tools.blueprint)
 app.register_blueprint(create_interview_blueprint(_login_required, _model_runtime))
 app.register_blueprint(create_mock_interview_blueprint(_current_user, _login_required, _model_runtime, _chat_resume_source))
+app.register_blueprint(create_discovery_blueprint(_current_user, _login_required, _model_runtime, _chat_resume_source))
 app.register_blueprint(create_portrait_blueprint(_login_required, _current_user, _load_user_state, _save_user_state))
 app.register_blueprint(create_news_blueprint())
 app.register_blueprint(create_pages_blueprint(_current_user))
