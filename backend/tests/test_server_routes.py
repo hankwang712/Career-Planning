@@ -1,5 +1,9 @@
 """站点路由的冒烟与访问控制测试：拆分 server.py 后路由不能丢，也不能意外放开。"""
+import os
 import re
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -26,6 +30,37 @@ def test_all_expected_routes_are_registered(server):
     registered = {rule.rule for rule in server.app.url_map.iter_rules()}
     assert EXPECTED_ROUTES - registered == set()
     assert not any(path.startswith("/api/community-feed") for path in registered)
+
+
+def test_direct_server_entrypoint_resolves_project_packages(tmp_path):
+    root = Path(__file__).resolve().parents[2]
+    script = """
+import runpy
+import sys
+from pathlib import Path
+import uvicorn
+
+entrypoint = Path(sys.argv[1])
+sys.path.insert(0, str(entrypoint.parent))
+
+def check_start(app, **kwargs):
+    assert callable(app)
+    assert 'backend.advisor.harness' in sys.modules
+    print('entrypoint ready')
+
+uvicorn.run = check_start
+runpy.run_path(str(entrypoint), run_name='__main__')
+"""
+    env = {
+        **os.environ, "CAREER_APP_DATA_DIR": str(tmp_path), "JOB_MARKET_SCHEDULER": "0",
+        "CAREER_PREWARM": "0", "AUTO_OPEN_BROWSER": "0",
+    }
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", script, str(root / "backend" / "server.py")],
+        cwd=root, env=env, capture_output=True, encoding="utf-8", timeout=40,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "entrypoint ready" in result.stdout
 
 
 def test_route_endpoints_are_unique_per_rule_and_method(server):

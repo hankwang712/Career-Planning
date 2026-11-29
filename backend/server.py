@@ -18,6 +18,13 @@ import os
 import threading
 import time
 import webbrowser
+from pathlib import Path
+
+# npm and Docker execute this file directly. Python then exposes backend/
+# for services imports, but needs the project root for backend.advisor.
+_PROJECT_ROOT = str(Path(__file__).resolve().parents[1])
+if _PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, _PROJECT_ROOT)
 
 from flask import Flask
 
