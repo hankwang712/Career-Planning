@@ -5,6 +5,7 @@ import os
 from flask import Blueprint, jsonify, redirect, render_template, request, send_from_directory
 
 from services import llm_env
+from services.mock_interview import workspace_settings as interview_workspace_settings
 from services.news import get_career_news_payload
 from services.paths import APP_DATA_DIR
 from services.portrait import public_profile_portrait_state
@@ -41,6 +42,7 @@ def index():
         "base.html",
         initial_user=_public_user(user),
         career_news=get_career_news_payload(),
+        mock_interview=interview_workspace_settings(),
     )
 
 

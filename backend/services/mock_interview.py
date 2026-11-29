@@ -7,7 +7,7 @@ import re
 import time
 from uuid import uuid4
 
-from flask import Blueprint, abort, jsonify, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, abort, jsonify, redirect, request, send_file, url_for
 from openai import OpenAI
 from werkzeug.exceptions import HTTPException
 
@@ -183,6 +183,10 @@ def _asr_settings():
     return tuple(os.environ.get(f"INTERVIEW_ASR_{key}", "").strip() for key in ("BASE_URL", "API_KEY", "MODEL"))
 
 
+def workspace_settings():
+    return {"dimensions": DIMENSIONS, "server_asr": all(_asr_settings())}
+
+
 def _transcribe(mime, content):
     base_url, api_key, model = _asr_settings()
     if not all((base_url, api_key, model)):
@@ -277,9 +281,9 @@ def create_blueprint(current_user, login_required, runtime, resume_source):
 
     @blueprint.get("/mock-interview")
     def page():
-        if not current_user():
-            return redirect(url_for("site.index"))
-        return render_template("mock_interview.html", dimensions=DIMENSIONS, server_asr=all(_asr_settings()))
+        session_id = request.args.get("session")
+        options = {"session": session_id} if session_id else {}
+        return redirect(url_for("site.index", _anchor="mock-interview", **options))
 
     @blueprint.get(API)
     @login_required

@@ -29,7 +29,11 @@ def test_recorded_interview_followups_revision_and_retry(make_account, monkeypat
 
     monkeypatch.setattr(mock_interview, "call_structured_chat", fake_chat)
     api = mock_interview.API
-    assert account.get("/mock-interview").status_code == 200
+    page = account.get("/mock-interview?session=demo")
+    assert page.location.endswith("/main.html?session=demo#mock-interview")
+    workspace = account.get("/main.html")
+    assert workspace.status_code == 200 and b'id="miApp"' in workspace.data
+    assert b'class="mi-topbar"' not in workspace.data
     assert account.client.post(api, json={"role": "测试"}).status_code == 403
     response = account.post(api, json={"role": "数据分析师", "jd": "负责数据核对", "count": 1})
     assert response.status_code == 201

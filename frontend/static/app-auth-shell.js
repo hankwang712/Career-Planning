@@ -209,7 +209,7 @@ function markReportGenerated(source = "view") {
 var showSection = function(sectionId) {
   // 岗位探索直接使用招聘信息采集工作台（/recruitment）：实时采集的岗位在本机缓存为实时岗位库。
   if (sectionId === "jobs") { window.location.href = "/recruitment"; return; }
-  const sections = ["dashboard", "profile", "report"];
+  const sections = ["dashboard", "profile", "report", "mock-interview"];
   if (!sections.includes(sectionId)) sectionId = "dashboard";
   if (sectionId === appState.currentSection) return;
   sections.forEach((id) => {
@@ -244,6 +244,7 @@ var showSection = function(sectionId) {
   appState.currentSection = sectionId;
   // 更新 URL hash，让 return-nav 能记录当前 section，返回时恢复正确页面
   try { window.history.replaceState({}, '', '#' + sectionId); } catch (_) {}
+  document.dispatchEvent(new CustomEvent("workspace:section-change", { detail: sectionId }));
   if (sectionId === "report") {
     renderReportWorkspace(appState.derivedProfile || deriveUnifiedProfile(), appState.matchingRoles || []);
     void refreshReportResumePanel();

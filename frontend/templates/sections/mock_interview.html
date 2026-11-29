@@ -1,30 +1,7 @@
-<!doctype html>
-<html lang="zh-CN">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>AI 面试 · 智航生涯</title>
-    <link rel="icon" href="{{ url_for('static', filename='brand/icon.png') }}">
-    {% include "partials/head_fonts.html" %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='design-refresh.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='mock-interview.css') }}">
-    <script src="{{ url_for('static', filename='auth-security.js') }}" defer></script>
-    <script src="{{ url_for('static', filename='mock-interview.js') }}" defer></script>
-</head>
-<body class="mi-body">
-<header class="mi-topbar">
-    <nav class="mi-wrap" aria-label="面试工作台导航">
-        <a class="mi-brand" href="{{ url_for('site.index', _anchor='dashboard') }}">
-            <img src="{{ url_for('static', filename='brand/icon.png') }}" width="32" height="32" alt="">
-            智航生涯
-        </a>
-        <span class="mi-breadcrumb">/ <strong>AI 面试</strong></span>
-        <a class="mi-back" href="{{ url_for('site.index', _anchor='dashboard') }}">返回工作台</a>
-    </nav>
-</header>
-
-<main class="mi-wrap mi-main" id="miApp" data-api="{{ url_for('mock_interview.history') }}"
-      data-dimensions="{{ dimensions|tojson|forceescape }}" data-server-asr="{{ '1' if server_asr else '0' }}">
+{% set server_asr = mock_interview.server_asr %}
+<section class="mi-workspace hidden" id="mock-interview" aria-labelledby="miTitle">
+<div class="mi-wrap mi-main" id="miApp" data-api="{{ url_for('mock_interview.history') }}"
+     data-dimensions="{{ mock_interview.dimensions|tojson|forceescape }}" data-server-asr="{{ '1' if server_asr else '0' }}">
     <div class="mi-main-head">
         <h1 id="miTitle" tabindex="-1">AI 模拟面试</h1>
         <nav class="mi-tabs" aria-label="面试功能">
@@ -169,6 +146,5 @@
             <ul id="miMistakes" class="mi-list"></ul>
         </div>
     </section>
-</main>
-</body>
-</html>
+</div>
+</section>

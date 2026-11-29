@@ -1,5 +1,6 @@
 (() => {
   const byId = (id) => document.getElementById(id);
+  const workspace = byId("mock-interview");
   const app = byId("miApp");
   const api = app.dataset.api;
   const dimensions = JSON.parse(app.dataset.dimensions);
@@ -25,6 +26,11 @@
   let deviceVersion = 0;
   let meter, delivery;
   let activeClip;
+  let pendingSession = new URLSearchParams(window.location.search).get("session");
+
+  function workspaceVisible() {
+    return !workspace.classList.contains("hidden");
+  }
 
   function el(tag, content, className) {
     const node = document.createElement(tag);
@@ -101,7 +107,7 @@
     if (name === "room" || name === "report") url.searchParams.set("session", interview.id);
     else url.searchParams.delete("session");
     window.history.replaceState(null, "", url);
-    title.focus({ preventScroll: true });
+    if (workspaceVisible()) title.focus({ preventScroll: true });
   }
 
   function playAvatar(nextClip) {
@@ -124,7 +130,7 @@
   }
 
   function syncAvatar() {
-    if (views.room.hidden || document.hidden || reducedMotion.matches) {
+    if (!workspaceVisible() || views.room.hidden || document.hidden || reducedMotion.matches) {
       playAvatar(null);
       return;
     }
@@ -218,7 +224,7 @@
       audio: true,
       video: camera.checked ? { width: { ideal: 640 }, height: { ideal: 360 } } : false,
     }).catch(() => { throw new Error("无法使用录制设备。请检查权限、连接和摄像头开关。"); });
-    if (views.room.hidden || version !== deviceVersion) {
+    if (!workspaceVisible() || views.room.hidden || version !== deviceVersion) {
       devices.getTracks().forEach((track) => track.stop());
       return;
     }
@@ -352,7 +358,7 @@
 
   async function startRecording() {
     await checkDevices();
-    if (views.room.hidden || !stream?.active || recorder || draft) return;
+    if (!workspaceVisible() || views.room.hidden || !stream?.active || recorder || draft) return;
     endSpeech();
     const current = new MediaRecorder(stream, { audioBitsPerSecond: 64000, videoBitsPerSecond: 450000 });
     const parts = [];
@@ -458,7 +464,7 @@
     }));
     show("room");
     updateDevices();
-    if (focusQuestion) byId("miQuestionText").focus();
+    if (focusQuestion && workspaceVisible()) byId("miQuestionText").focus();
   }
 
   function reportAction(sid, qid, suffix, pending, method, data) {
@@ -761,6 +767,24 @@
     perform("正在生成复盘…", async () => acceptInterview(await request(`/${interview.id}/finish`, "POST")));
   });
   for (const tab of tabs) tab.addEventListener("click", () => navTo(tab.dataset.view));
+  document.addEventListener("workspace:section-change", () => {
+    if (workspaceVisible()) {
+      if (pendingSession) {
+        const id = pendingSession;
+        pendingSession = null;
+        openSession(id);
+      }
+      syncAvatar();
+      return;
+    }
+    continuous = false;
+    endSpeech();
+    stopRecording();
+    releaseStream();
+    app.querySelectorAll("audio[controls], video[controls]").forEach((media) => media.pause());
+    deviceStatus("");
+    syncAvatar();
+  });
   document.addEventListener("visibilitychange", syncAvatar);
   reducedMotion.addEventListener("change", syncAvatar);
   window.addEventListener("pagehide", exitRoom);
@@ -768,6 +792,4 @@
     asr.disabled = true;
     asr.parentElement.title = "此浏览器不支持语音转写，可手动填写转写。";
   }
-  const session = new URLSearchParams(window.location.search).get("session");
-  if (session) openSession(session);
 })();

@@ -17,6 +17,7 @@
         <link rel="stylesheet" href="{{ url_for('static', filename='resume-6html.css') }}">
         <link rel="stylesheet" href="{{ url_for('static', filename='product-theme.css') }}">
         <link rel="stylesheet" href="{{ url_for('static', filename='design-refresh.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='mock-interview.css') }}">
   </head>
 <body class="bg-gray-50 scroll-smooth" data-legacy-features="eager">
     {% include "partials/page_loader.html" %}
@@ -33,6 +34,7 @@
         {% include "sections/dashboard.html" %}
         {% include "sections/profile.html" %}
         {% include "sections/report.html" %}
+        {% include "sections/mock_interview.html" %}
 
     </main>
 
@@ -171,6 +173,7 @@
     <script src="{{ url_for('static', filename='vendor/gsap.min.js') }}" defer></script>
     <script src="{{ url_for('static', filename='vendor/lenis.min.js') }}" defer></script>
     <script src="{{ url_for('static', filename='auth-security.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='mock-interview.js') }}" defer></script>
     <script src="{{ url_for('static', filename='report-review.js') }}" defer></script>
     {% set defer_attr = " defer" %}{% include 'partials/app_scripts.html' %}
     <script src="{{ url_for('static', filename='workspace-guide-overlay.js') }}" defer></script>
