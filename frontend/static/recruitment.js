@@ -354,6 +354,19 @@
   function renderRail() {
     if (!state.rail) return;
     const steps = railSteps();
+    const byKey = new Map(steps.map(step => [step.key, step]));
+    const overview = {
+      imported: byKey.get("scraping").count,
+      cleaned: byKey.get("cleaning").count,
+      evaluated: byKey.get("evaluating").count,
+      review: byKey.get("review").count,
+      pending: byKey.get("delivering").pending,
+      prepared: byKey.get("delivering").prepared,
+    };
+    for (const value of byId("rpOverview").querySelectorAll("[data-progress]")) {
+      const count = String(overview[value.dataset.progress]);
+      if (value.textContent !== count) value.textContent = count;
+    }
     const warnings = Array.isArray(state.rail.warnings) ? state.rail.warnings : [];
     const needsConfig = (step) => step.key !== "scraping" &&
       (step.config_state === "required_missing" || warnings.includes(step.key));

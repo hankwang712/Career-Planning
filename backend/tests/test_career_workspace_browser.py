@@ -172,6 +172,10 @@ def test_recruitment_opens_local_queue_without_loading_conversion_metrics(browse
         requested = []
         page.on("request", lambda request: requested.append(request.url))
         page.goto(url + "/recruitment", wait_until="domcontentloaded")
+        expect(page.get_by_role("heading", name="进度概览")).to_be_visible()
+        overview = page.locator("#rpOverview")
+        expect(overview.locator("dt")).to_have_text(["已导入", "清洗通过", "已评估", "待审批", "待准备", "材料已准备"])
+        expect(overview.locator("dd")).to_have_text(["0"] * 6)
         expect(page.get_by_role("heading", name="求职流程")).to_be_visible()
         expect(page.get_by_role("heading", name="岗位状态看板")).to_be_visible()
         expect(page.get_by_text("确认发送率", exact=True)).to_have_count(0)

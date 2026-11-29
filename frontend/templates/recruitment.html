@@ -81,6 +81,19 @@
         </div>
 
         <div class="rp-stack">
+            <section class="rp-card rp-overview-card" aria-labelledby="rpOverviewTitle">
+                <header class="rp-card-head">
+                    <div class="rp-card-heading"><h2 id="rpOverviewTitle">进度概览</h2></div>
+                </header>
+                <dl id="rpOverview" class="rp-overview" aria-live="polite">
+                    <div><dt>已导入</dt><dd data-progress="imported">—</dd></div>
+                    <div><dt>清洗通过</dt><dd data-progress="cleaned">—</dd></div>
+                    <div><dt>已评估</dt><dd data-progress="evaluated">—</dd></div>
+                    <div><dt>待审批</dt><dd data-progress="review">—</dd></div>
+                    <div><dt>待准备</dt><dd data-progress="pending">—</dd></div>
+                    <div><dt>材料已准备</dt><dd data-progress="prepared">—</dd></div>
+                </dl>
+            </section>
             <section class="rp-card rp-rail-card" aria-labelledby="rpRailTitle">
                 <header class="rp-card-head">
                     <div class="rp-card-heading">
