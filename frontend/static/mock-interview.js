@@ -13,6 +13,9 @@
   const camera = byId("miCamera");
   const asr = byId("miAsr");
   const preview = byId("miDevicePreview");
+  const avatar = byId("miAvatar");
+  const avatarClips = [...avatar.querySelectorAll("[data-avatar-state]")];
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let interview, busy, stream, recorder, recognition, draft, draftUrl, timer, speaking;
   let seconds = 0;
@@ -21,6 +24,7 @@
   let continuous = false;
   let deviceVersion = 0;
   let meter, delivery;
+  let activeClip;
 
   function el(tag, content, className) {
     const node = document.createElement(tag);
@@ -86,6 +90,7 @@
 
   function show(name) {
     for (const [key, view] of Object.entries(views)) view.hidden = key !== name;
+    syncAvatar();
     const title = byId("miTitle");
     title.textContent = titles[name];
     for (const tab of tabs) {
@@ -97,6 +102,35 @@
     else url.searchParams.delete("session");
     window.history.replaceState(null, "", url);
     title.focus({ preventScroll: true });
+  }
+
+  function playAvatar(nextClip) {
+    if (activeClip === nextClip) return;
+    activeClip = nextClip;
+    for (const clip of avatarClips) {
+      if (clip !== nextClip) clip.pause();
+      if (!nextClip) clip.removeAttribute("data-visible");
+    }
+    if (!nextClip) return;
+    if (!nextClip.hasAttribute("src")) nextClip.src = nextClip.dataset.src;
+    nextClip.muted = true;
+    nextClip.play().then(() => {
+      if (activeClip !== nextClip) return;
+      for (const clip of avatarClips) clip.toggleAttribute("data-visible", clip === nextClip);
+    }).catch(() => {
+      if (activeClip !== nextClip) return;
+      for (const clip of avatarClips) clip.removeAttribute("data-visible");
+    });
+  }
+
+  function syncAvatar() {
+    if (views.room.hidden || document.hidden || reducedMotion.matches) {
+      playAvatar(null);
+      return;
+    }
+    const state = avatar.hasAttribute("data-speaking") ? "speaking" :
+      recorder?.state === "recording" ? "listening" : "idle";
+    playAvatar(avatarClips.find((clip) => clip.dataset.avatarState === state));
   }
 
   function endSpeech() {
@@ -112,7 +146,6 @@
         return;
       }
       const utterance = new SpeechSynthesisUtterance(text);
-      const avatar = byId("miAvatar");
       const status = byId("miInterviewerStatus");
       utterance.lang = "zh-CN";
       utterance.rate = 0.94;
@@ -124,6 +157,7 @@
         if (speaking !== done) return;
         clearTimeout(timeout);
         avatar.removeAttribute("data-speaking");
+        syncAvatar();
         if (!recorder) status.textContent = "待作答";
         speaking = null;
         resolve();
@@ -132,6 +166,7 @@
       utterance.onstart = () => {
         if (speaking !== done) return;
         avatar.setAttribute("data-speaking", "");
+        syncAvatar();
         status.textContent = "正在提问";
       };
       utterance.onend = done;
@@ -169,6 +204,7 @@
     clearDraft();
     releaseStream();
     deviceStatus("");
+    playAvatar(null);
   }
 
   async function checkDevices() {
@@ -288,6 +324,7 @@
     byId("miSubmit").disabled = Boolean(busy || recording);
     byId("miFinish").disabled = Boolean(busy || recording || !interview?.answered);
     byId("miInterviewerStatus").textContent = recording ? "正在聆听" : "待作答";
+    syncAvatar();
   }
 
   function player(mime, src) {
@@ -724,6 +761,8 @@
     perform("正在生成复盘…", async () => acceptInterview(await request(`/${interview.id}/finish`, "POST")));
   });
   for (const tab of tabs) tab.addEventListener("click", () => navTo(tab.dataset.view));
+  document.addEventListener("visibilitychange", syncAvatar);
+  reducedMotion.addEventListener("change", syncAvatar);
   window.addEventListener("pagehide", exitRoom);
   if (!Recognition && !serverAsr) {
     asr.disabled = true;

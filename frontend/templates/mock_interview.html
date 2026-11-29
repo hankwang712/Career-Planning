@@ -97,7 +97,18 @@
     <section id="miRoom" class="mi-grid mi-room" aria-label="面试间" hidden>
         <div class="mi-room-main">
             <div class="mi-card mi-room-stage">
-                <div class="mi-stage mi-cover" id="miAvatar" aria-hidden="true"><span class="mi-avatar-mark">AI</span></div>
+                <div class="mi-stage mi-cover" id="miAvatar" aria-hidden="true">
+                    {% set avatar_videos = (
+                        ('idle', url_for('static', filename='assets/interviewer-idle.mp4')),
+                        ('speaking', url_for('static', filename='assets/interviewer-speaking.mp4')),
+                        ('listening', url_for('static', filename='assets/interviewer-listening.mp4'))
+                    ) %}
+                    {% for state, video_url in avatar_videos %}
+                    <video class="mi-avatar-video" data-avatar-state="{{ state }}" data-src="{{ video_url }}"
+                           preload="none" muted loop playsinline></video>
+                    {% endfor %}
+                    <span class="mi-avatar-mark">AI</span>
+                </div>
                 <div class="mi-stage-caption">
                     <strong>AI 面试官</strong>
                     <span id="miInterviewerStatus" aria-live="polite">待作答</span>

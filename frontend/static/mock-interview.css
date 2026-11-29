@@ -84,6 +84,11 @@
 .mi-cover::before {
   content: ""; position: absolute; inset: 0; background: url("assets/interviewer.webp") center 35% / cover no-repeat;
 }
+.mi-avatar-video {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; object-position: center 35%; opacity: 0; pointer-events: none;
+}
+.mi-avatar-video[data-visible] { opacity: 1; }
 .mi-cover .mi-avatar-mark {
   position: absolute; right: 16px; bottom: 14px; width: 34px; height: 34px;
   font-size: .82rem; background: #17264fdb;
@@ -158,5 +163,6 @@
   .mi-breadcrumb { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .mi-avatar-video[data-visible] { opacity: 0; }
   .mi-stage[data-speaking] .mi-avatar-mark { animation: none; }
 }
