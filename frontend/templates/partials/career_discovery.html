@@ -1,4 +1,12 @@
 <section id="careerContinue" class="career-continue" aria-label="继续上次任务" hidden></section>
+<dialog id="careerPlanDialog" class="career-discovery career-plan-dialog" aria-labelledby="careerPlanTitle">
+    <header>
+        <h2 id="careerPlanTitle" tabindex="-1">管理计划</h2>
+        <button type="button" data-close-career-plan aria-label="关闭计划管理">×</button>
+    </header>
+    <div id="careerPlanBody"></div>
+    <p id="careerPlanStatus" role="status"></p>
+</dialog>
 <section class="career-start" aria-label="从你的求职状态开始">
     <button class="career-start-path career-start-explore" type="button" data-open-discovery>
         <span class="career-start-icon" aria-hidden="true"></span>

@@ -1621,7 +1621,9 @@ def api_career_report_workspace_summary():
             "old_version": rev["old_version"],
             "new_version": rev["new_version"],
             "weekly_hours": (rev.get("diff") or {}).get("weekly_hours"),
-            "diff": {key: rev["diff"].get(key) for key in ("needs_review", "feedback_notes", "review", "review_date")},
+            "diff": {key: rev["diff"].get(key) for key in (
+                "kept", "trimmed", "deferred", "needs_review", "feedback_notes", "review", "review_date",
+            )},
             "created_at": rev["created_at"],
         }
         for rev in pending_revisions_raw
@@ -1653,7 +1655,10 @@ def api_career_report_workspace_summary():
             "status": str(item.get("status") or "pending"),
             "needs_review": bool(item.get("needs_review")),
             "target_section": "mock-interview" if is_interview else "report",
-            "url": f"/?session={item.get('source_session') or ''}#mock-interview" if is_interview else "",
+            "url": (
+                url_for("site.index", session=item.get("source_session"), _anchor="mock-interview")
+                if is_interview else url_for("pages.user_center_page", _anchor="plan-workspace")
+            ),
         })
     if len(next_steps) < 2 and str(report_state.get("status") or "") in {"waiting_input", "waiting_review"}:
         next_steps.append({

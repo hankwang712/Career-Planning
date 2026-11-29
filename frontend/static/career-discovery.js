@@ -473,54 +473,220 @@
     });
   };
 
-  function navigateNextStep(step) {
-    if (!step) {
-      window.showSection?.("report");
-      return;
-    }
-    if (step.url) {
-      window.location.href = step.url;
-      return;
-    }
-    if (step.target_section === "discovery") {
-      document.querySelector("[data-open-discovery]")?.click();
-      return;
-    }
-    if (step.target_section === "mock-interview") {
-      window.location.href = "/#mock-interview";
-      return;
-    }
-    window.showSection?.("report");
+  const planDialog = document.getElementById("careerPlanDialog");
+  const planTitle = document.getElementById("careerPlanTitle");
+  const planBody = document.getElementById("careerPlanBody");
+  const planStatus = document.getElementById("careerPlanStatus");
+  let planBusy = false;
+
+  planDialog.querySelector("[data-close-career-plan]").onclick = () => {
+    if (!planBusy) planDialog.close();
+  };
+  planDialog.addEventListener("cancel", event => {
+    if (planBusy) event.preventDefault();
+  });
+  planDialog.addEventListener("close", () => { void updateContinue(true); });
+
+  function planButton(label, primary = false) {
+    const button = element("button", label, primary ? "career-plan-button primary" : "career-plan-button");
+    button.type = "button";
+    return button;
   }
 
-  async function updateContinue() {
+  async function runPlanAction(message, action, onSuccess) {
+    if (planBusy) return;
+    const account = owner();
+    const controls = [...planDialog.querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled)")];
+    planBusy = true;
+    planDialog.setAttribute("aria-busy", "true");
+    controls.forEach(control => { control.disabled = true; });
+    planStatus.textContent = message;
+    planStatus.classList.remove("is-error");
+    try {
+      const result = await action();
+      if (account !== owner() || !planDialog.open) return;
+      planStatus.textContent = "";
+      onSuccess(result);
+    } catch (error) {
+      if (account !== owner() || !planDialog.open) return;
+      planStatus.textContent = error.message;
+      planStatus.classList.add("is-error");
+    } finally {
+      controls.forEach(control => { control.disabled = false; });
+      planDialog.removeAttribute("aria-busy");
+      planBusy = false;
+    }
+  }
+
+  function renderPlanProposal(revision) {
+    planTitle.textContent = "确认计划调整";
+    const diff = revision.diff || {};
+    const hours = revision.weekly_hours;
+    const overview = element("p", hours == null
+      ? revision.reason || "确认后将应用这份调整。"
+      : "本周可用 " + hours + " 小时", "career-plan-overview");
+    const notes = [
+      ...(diff.kept || []).map(item => item.title + " · 保留 " + item.hours + " 小时"),
+      ...(diff.trimmed || []).map(item => item.title + " · 缩减为 " + item.new_hours + " 小时"),
+      ...(diff.deferred || []).map(item => item.title + " · 暂缓"),
+      ...(diff.needs_review || []).map(item => [item.title, item.reason].filter(Boolean).join(" · ")),
+      ...(diff.feedback_notes || []).map(item => [item.title, item.note].filter(Boolean).join(" · ")),
+    ];
+    const footer = element("div", "", "career-plan-footer");
+    const id = encodeURIComponent(revision.revision_id || revision.id);
+    function decide(state) {
+      void runPlanAction("正在保存…", () => jsonFetch(
+        '/api/career-report/plan/replan/' + id + '/confirm', "POST", { status: state },
+      ), () => planDialog.close());
+    }
+    const apply = planButton("确认应用", true);
+    apply.onclick = () => decide("confirmed");
+    const reject = planButton("暂不调整");
+    reject.onclick = () => decide("rejected");
+    footer.append(reject, apply);
+    planBody.replaceChildren(overview);
+    if (notes.length) {
+      const list = element("ul", "", "career-plan-notes");
+      for (const note of notes) list.append(element("li", note));
+      planBody.append(list);
+    }
+    planBody.append(footer);
+    planTitle.focus();
+  }
+
+  function renderPlanSettings(summary) {
+    planTitle.textContent = "管理计划";
+    function propose(payload) {
+      void runPlanAction("正在生成调整方案…", () => jsonFetch(
+        "/api/career-report/plan/replan", "POST", payload,
+      ), renderPlanProposal);
+    }
+    function labeled(text, field) {
+      const label = element("label", text);
+      label.append(field);
+      return label;
+    }
+    function planForm(fields, action, submit, primary = false) {
+      const form = element("form", "", "career-plan-form");
+      const button = planButton(action, primary);
+      button.type = "submit";
+      form.append(...fields, button);
+      form.onsubmit = event => { event.preventDefault(); submit(); };
+      return form;
+    }
+
+    planBody.replaceChildren();
+    if (summary.review_due || summary.application_outcomes_count) {
+      const quick = element("div", "", "career-plan-section career-plan-quick");
+      const label = summary.review_due ? "计划已到复核日期" : "有已记录的求职反馈";
+      const button = planButton(summary.review_due ? "开始到期复核" : "结合求职反馈复核");
+      button.onclick = () => propose({ review_due: summary.review_due, include_real_feedback: true });
+      quick.append(element("p", label), button);
+      planBody.append(quick);
+    }
+
+    if (summary.reviewable_tasks?.length) {
+      const hours = element("input");
+      hours.type = "number";
+      hours.min = "0.5";
+      hours.max = "40";
+      hours.step = "0.5";
+      hours.required = true;
+      hours.value = summary.weekly_hours ?? "";
+      const section = element("div", "", "career-plan-section");
+      section.append(planForm([labeled("本周可用工时（小时）", hours)], "预览调整", () => {
+        propose({ weekly_hours: hours.valueAsNumber });
+      }, true));
+      planBody.append(section);
+    }
+
+    const review = element("details", "", "career-plan-review");
+    review.append(element("summary", "复核安排"));
+    const date = element("input");
+    date.type = "date";
+    date.required = true;
+    date.value = summary.review_date || "";
+    review.append(planForm([labeled("下次复核日期", date)], "设置日期", () => {
+      propose({ review_date: date.value });
+    }));
+    if (summary.reviewable_tasks?.length) {
+      const task = element("select");
+      for (const item of summary.reviewable_tasks) {
+        const option = element("option", item.title);
+        option.value = item.id;
+        task.append(option);
+      }
+      const requirement = element("textarea");
+      requirement.required = true;
+      requirement.maxLength = 1000;
+      requirement.rows = 2;
+      review.append(planForm([
+        labeled("受影响的任务", task),
+        labeled("更新后的岗位要求", requirement),
+      ], "预览岗位变化", () => {
+        const text = requirement.value.trim();
+        if (text) propose({ job_change: { task_id: task.value, requirement: text } });
+      }));
+    }
+    planBody.append(review);
+  }
+
+  function openPlan(summary) {
+    planStatus.replaceChildren();
+    planStatus.classList.remove("is-error");
+    const revision = summary.pending_revisions?.[0];
+    if (revision) renderPlanProposal(revision);
+    else renderPlanSettings(summary);
+    if (!planDialog.open) planDialog.showModal();
+    planTitle.focus();
+  }
+
+  function navigateNextStep(step, hasTasks) {
+    if (step?.url) {
+      window.location.href = step.url;
+    } else if (step?.target_section === "discovery") {
+      document.querySelector("[data-open-discovery]")?.click();
+    } else if (hasTasks && !step) {
+      window.location.href = "/user-center#plan-workspace";
+    } else {
+      window.showSection?.("report");
+    }
+  }
+
+  async function updateContinue(restoreFocus = false) {
     const version = ++continueVersion;
     const container = document.getElementById("careerContinue");
-    if (!container) return;
     const account = owner();
-    container.replaceChildren();
-    container.hidden = true;
-    if (!account) return;
+    if (!account) {
+      container.replaceChildren();
+      container.hidden = true;
+      return;
+    }
     try {
       const summary = await jsonFetch("/api/career-report/workspace-summary", "GET");
       if (account !== owner() || version !== continueVersion) return;
-      if (!summary || !summary.has_active_progress) return;
+      const progress = summary?.task_progress;
+      const next = summary?.next_steps?.find(step => step.action_type !== "discovery" || !summary.discovery_deferred);
+      const pending = summary?.pending_revisions?.[0];
+      const canManage = Boolean(summary?.reviewable_tasks?.length || pending || summary?.review_date);
+      if (!summary?.has_active_progress || (!next && !canManage && !summary.current_goal)) {
+        container.replaceChildren();
+        container.hidden = true;
+        return;
+      }
 
       const art = element("div", "", "career-continue-art");
       art.setAttribute("aria-hidden", "true");
       const content = element("div", "", "career-continue-content");
-      const progress = summary.task_progress;
-      const next = summary.next_steps?.[0];
-      const titleText = summary.current_goal
-        || (summary.discovery_deferred ? "已暂缓的职业探索" : next?.title || "继续上次任务");
+      const title = summary.current_goal || next?.title || "本周计划";
       if (progress?.phase) {
         const phase = progress.phase.replace(/^第\s*(\d+)\s*—\s*\1\s*周$/, "第 $1 周");
-        content.append(element("span", phase, "career-continue-pill"));
+        content.append(element("span", phase, "career-continue-phase"));
       }
-      content.append(element("h2", titleText, "career-continue-goal"));
-      const description = next?.title || summary.last_finding?.rationale;
-      if (description && description !== titleText) content.append(element("p", description, "career-continue-description"));
-      const stats = element("div", "", "career-continue-stats");
+      content.append(element("h2", title, "career-continue-goal"));
+      const detail = next?.title || summary.last_finding?.rationale;
+      if (detail && detail !== title) content.append(element("p", detail, "career-continue-description"));
+
       if (progress?.total) {
         const percent = Math.round(progress.completed / progress.total * 100);
         const meter = element("progress");
@@ -528,211 +694,49 @@
         meter.value = percent;
         meter.setAttribute("aria-label", "任务完成进度");
         const meterRow = element("div", "", "career-continue-meter");
-        meterRow.append(meter, element("span", `${percent}%`));
-        content.append(meterRow);
-        stats.append(element("span", `待完成 ${progress.total - progress.completed} 项任务`));
-        if (progress.remaining_hours > 0) stats.append(element("span", `预计剩余约 ${progress.remaining_hours} 小时`));
-      } else if (summary.weekly_hours != null) {
-        stats.append(element("span", `本周可用 ${summary.weekly_hours} 小时`));
-      }
-      if (stats.childElementCount) content.append(stats);
-
-      const proposalBox = element("div", "", "career-continue-proposal");
-      proposalBox.hidden = true;
-
-      function renderProposal(rev) {
-        proposalBox.replaceChildren();
-        proposalBox.hidden = false;
-        proposalBox.append(element("p", rev.reason || "已生成计划调整建议，确认后生效。", "career-continue-proposal-text"));
-        const notes = [
-          ...(rev.diff?.needs_review || []).map(item => [item.title, item.reason].filter(Boolean).join(" · ")),
-          ...(rev.diff?.feedback_notes || []).map(item => [item.title, item.note].filter(Boolean).join(" · ")),
-        ];
-        for (const note of notes) proposalBox.append(element("p", note, "career-continue-line"));
-        const btnRow = element("div", "", "career-continue-actions");
-        const okBtn = element("button", "确认应用", "ca-button primary");
-        okBtn.type = "button";
-        const cancelBtn = element("button", "暂不调整", "ca-button");
-        cancelBtn.type = "button";
-        const revId = rev.revision_id || rev.id;
-        okBtn.addEventListener("click", async () => {
-          okBtn.disabled = cancelBtn.disabled = true;
-          try {
-            await jsonFetch(`/api/career-report/plan/replan/${encodeURIComponent(revId)}/confirm`, "POST", { status: "confirmed" });
-            void updateContinue();
-          } catch (err) {
-            proposalBox.append(element("p", err.message, "career-continue-line is-warn"));
-            okBtn.disabled = cancelBtn.disabled = false;
-          }
-        });
-        cancelBtn.addEventListener("click", async () => {
-          okBtn.disabled = cancelBtn.disabled = true;
-          try {
-            await jsonFetch(`/api/career-report/plan/replan/${encodeURIComponent(revId)}/confirm`, "POST", { status: "rejected" });
-            proposalBox.hidden = true;
-            void updateContinue();
-          } catch (err) {
-            proposalBox.append(element("p", err.message, "career-continue-line is-warn"));
-            okBtn.disabled = cancelBtn.disabled = false;
-          }
-        });
-        btnRow.append(okBtn, cancelBtn);
-        proposalBox.append(btnRow);
-      }
-
-      if (summary.pending_revisions?.length) {
-        renderProposal(summary.pending_revisions[0]);
-      }
-
-      const hoursForm = element("form", "", "career-continue-hours");
-      hoursForm.id = "careerContinueHours";
-      hoursForm.hidden = true;
-      const hoursInput = document.createElement("input");
-      hoursInput.type = "number";
-      hoursInput.min = "0.5";
-      hoursInput.max = "40";
-      hoursInput.step = "0.5";
-      hoursInput.placeholder = "本周可用小时，如 1";
-      if (summary.weekly_hours != null) hoursInput.value = String(summary.weekly_hours);
-      const applyHoursBtn = element("button", "生成调整方案", "ca-button primary");
-      applyHoursBtn.type = "submit";
-      hoursForm.append(hoursInput, applyHoursBtn);
-      hoursForm.addEventListener("submit", async event => {
-        event.preventDefault();
-        const val = Number(hoursInput.value);
-        if (!val || val <= 0 || val > 40) return;
-        applyHoursBtn.disabled = true;
-        try {
-          const proposal = await jsonFetch("/api/career-report/plan/replan", "POST", { weekly_hours: val });
-          hoursForm.hidden = true;
-          adjustBtn.setAttribute("aria-expanded", "false");
-          renderProposal(proposal);
-        } catch (err) {
-          proposalBox.replaceChildren(element("p", err.message, "career-continue-line is-warn"));
-          proposalBox.hidden = false;
-        } finally {
-          applyHoursBtn.disabled = false;
+        meterRow.append(meter, element("span", percent + "%"));
+        const stats = element("div", "", "career-continue-stats");
+        stats.append(element("span", "已完成 " + progress.completed + "/" + progress.total + " 项"));
+        if (progress.remaining_hours > 0) {
+          stats.append(element("span", "预计剩余 " + progress.remaining_hours + " 小时"));
         }
-      });
+        content.append(meterRow, stats);
+      }
 
       const actions = element("div", "", "career-continue-controls");
-      function control(label, symbol, primary = false) {
-        const button = element("button", "", `ca-button${primary ? " primary" : ""}`);
-        button.type = "button";
-        const icon = element("span", symbol, "career-continue-control-icon");
-        icon.setAttribute("aria-hidden", "true");
-        button.append(icon, element("span", label));
-        return button;
+      if (!pending && (next || canManage || summary.current_goal)) {
+        const label = next ? "继续任务" : canManage ? "查看成长计划" : "查看职业报告";
+        const button = planButton(label, true);
+        const arrow = element("span", "→", "career-plan-button-mark");
+        arrow.setAttribute("aria-hidden", "true");
+        button.append(arrow);
+        button.onclick = () => navigateNextStep(next, canManage);
+        actions.append(button);
       }
-      const continueBtn = control("继续上次任务", "▶", true);
-      const continueArrow = element("span", "→", "career-continue-control-arrow");
-      continueArrow.setAttribute("aria-hidden", "true");
-      continueBtn.append(continueArrow);
-      continueBtn.addEventListener("click", () => navigateNextStep(next));
-
-      const adjustBtn = control("调整本周工时", "◫");
-      adjustBtn.setAttribute("aria-controls", hoursForm.id);
-      adjustBtn.setAttribute("aria-expanded", "false");
-      adjustBtn.addEventListener("click", () => {
-        hoursForm.hidden = !hoursForm.hidden;
-        adjustBtn.setAttribute("aria-expanded", String(!hoursForm.hidden));
-        if (!hoursForm.hidden) hoursInput.focus();
-      });
-
-      const deferBtn = control("暂缓当前进度", "Ⅱ");
-      deferBtn.addEventListener("click", async () => {
-        deferBtn.disabled = true;
-        try {
-          await request("POST", {}, "/defer").catch(() => null);
-          container.hidden = true;
-        } finally {
-          deferBtn.disabled = false;
-        }
-      });
-
-      const review = element("div", "", "career-continue-review");
-      review.id = "careerContinueReview";
-      review.hidden = true;
-      const reviewBtn = control("复核计划", "↻");
-      reviewBtn.setAttribute("aria-controls", review.id);
-      reviewBtn.setAttribute("aria-expanded", "false");
-      reviewBtn.onclick = () => {
-        review.hidden = !review.hidden;
-        reviewBtn.setAttribute("aria-expanded", String(!review.hidden));
-      };
-      actions.append(continueBtn, adjustBtn, deferBtn, reviewBtn);
-      async function proposeReview(button, payload) {
-        button.disabled = true;
-        try {
-          renderProposal(await jsonFetch("/api/career-report/plan/replan", "POST", payload));
-          proposalBox.scrollIntoView({ block: "nearest" });
-        } catch (error) {
-          proposalBox.replaceChildren(element("p", error.message, "career-continue-line is-warn"));
-          proposalBox.hidden = false;
-        } finally {
-          button.disabled = false;
-        }
+      if (canManage) {
+        const button = planButton(
+          pending ? "确认计划调整" : summary.review_due ? "复核计划" : "管理计划",
+          Boolean(pending),
+        );
+        button.setAttribute("aria-haspopup", "dialog");
+        button.onclick = () => openPlan(summary);
+        actions.append(button);
       }
-      const schedule = element("form", "", "career-continue-hours");
-      const dateLabel = element("label", "下次复核日期");
-      const reviewDate = element("input");
-      reviewDate.type = "date";
-      reviewDate.required = true;
-      reviewDate.value = summary.review_date || "";
-      dateLabel.append(reviewDate);
-      const scheduleButton = element("button", "设置日期", "ca-button");
-      scheduleButton.type = "submit";
-      schedule.append(dateLabel, scheduleButton);
-      schedule.onsubmit = event => {
-        event.preventDefault();
-        void proposeReview(scheduleButton, { review_date: reviewDate.value });
-      };
-      review.append(schedule);
-      if (summary.review_due) {
-        review.hidden = false;
-        reviewBtn.setAttribute("aria-expanded", "true");
-        const due = element("button", "开始到期复核", "ca-button primary");
-        due.type = "button";
-        due.onclick = () => void proposeReview(due, { review_due: true, include_real_feedback: true });
-        review.append(due);
-      }
-      if (summary.reviewable_tasks?.length) {
-        const changed = element("form", "", "career-continue-hours");
-        const taskLabel = element("label", "受影响的任务");
-        const task = element("select");
-        for (const item of summary.reviewable_tasks) {
-          const option = element("option", item.title);
-          option.value = item.id;
-          task.append(option);
-        }
-        taskLabel.append(task);
-        const requirementLabel = element("label", "更新后的岗位要求");
-        const requirement = element("input");
-        requirement.required = true;
-        requirement.maxLength = 1000;
-        requirementLabel.append(requirement);
-        const changedButton = element("button", "核对岗位变化", "ca-button");
-        changedButton.type = "submit";
-        changed.append(taskLabel, requirementLabel, changedButton);
-        changed.onsubmit = event => {
-          event.preventDefault();
-          void proposeReview(changedButton, { job_change: { task_id: task.value, requirement: requirement.value } });
-        };
-        review.append(changed);
-      }
-      if (summary.application_outcomes_count) {
-        const feedback = element("button", "结合求职反馈复核", "ca-button");
-        feedback.type = "button";
-        feedback.onclick = () => void proposeReview(feedback, { include_real_feedback: true });
-        review.append(feedback);
-      }
-      container.append(art, content, actions, proposalBox, hoursForm, review);
+      content.append(actions);
+      container.replaceChildren(content, art);
       container.hidden = false;
-    } catch { /* Home entry paths stay available when saved state cannot load. */ }
+      if (restoreFocus) actions.querySelector('[aria-haspopup="dialog"], button')?.focus();
+    } catch {
+      // Keep the current card available if a refresh fails.
+    }
   }
 
   window.addEventListener("app:auth-changed", () => {
     ++requestVersion;
+    planDialog.close();
+    planBody.replaceChildren();
+    planStatus.replaceChildren();
+    document.getElementById("careerContinue").hidden = true;
     agentDialog.close();
     agentForm.reset();
     agentSelect.replaceChildren();
