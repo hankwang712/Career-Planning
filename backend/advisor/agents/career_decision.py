@@ -1,7 +1,10 @@
+from copy import deepcopy
+import json
 import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
 from pydantic import ValidationError, model_validator
 
@@ -11,6 +14,7 @@ from ..schemas.job import JobAnalysis, JobSource
 from ..utils.evidence import copy_source_quote
 from ..utils.dates import education_timeline_context, resume_date_context, verify_education_timeline_claims
 from ..utils.decision_grounding import verify_candidate_boundaries, preparation_only_attendance_quote, model_attribution_questions
+from ..utils.resume_digest import build_resume_evidence_digest
 from .base import BaseAgent
 
 
@@ -316,6 +320,7 @@ class CareerDecisionAgent(BaseAgent):
                 scope[field] for field in ("description", "completeness") if scope.get(field)
             ]
             limitations.extend(f"目标 {target.target_id}：{detail}" for detail in details)
+        resume_digest = build_resume_evidence_digest(request.raw_resume, request.resume_analysis)
         return {
             "model_attribution_questions": model_attribution_questions(request.raw_resume),
             "analysis_date": analysis_date.isoformat(), "date_context": resume_date_context(request.raw_resume, analysis_date),
@@ -330,7 +335,83 @@ class CareerDecisionAgent(BaseAgent):
                 "diagnostics": {key: request.resume_analysis.get("data", {}).get(key, [])
                                 for key in ("highlights", "missing_information")}},
             "input_limitations": list(dict.fromkeys(limitations)),
+            "_resume_digest": resume_digest,
         }
+
+    def make_inputs(self, prepared: dict):
+        """Send verbatim resume evidence excerpts and usable job sources to the LLM while keeping full prepared data for local verification."""
+        digest = prepared.get("_resume_digest") or {}
+        prompt_payload = {key: value for key, value in prepared.items() if not key.startswith("_")}
+
+        compact_sources = []
+        omitted_by_target: dict[str, int] = {}
+        for source in prompt_payload.get("sources", []):
+            kind = source.get("kind")
+            if kind == "resume" and source.get("source_id") == "R1" and digest.get("mode") == "evidence_digest":
+                compact_sources.append({**source, "content": digest["content"]})
+            elif kind == "job":
+                if not source.get("usable_for_requirements", True):
+                    tid = str(source.get("target_id") or "")
+                    omitted_by_target[tid] = omitted_by_target.get(tid, 0) + 1
+                    continue
+                meta = source.get("metadata") if isinstance(source.get("metadata"), dict) else {}
+                compact_job_source = {
+                    "source_id": source.get("source_id"),
+                    "kind": kind,
+                    "target_id": source.get("target_id"),
+                    "content": source.get("content", ""),
+                    "usable_for_requirements": True,
+                    "requirement_evidence": source.get("requirement_evidence", []),
+                }
+                if meta.get("unverified_conditions"):
+                    compact_job_source["metadata"] = {"unverified_conditions": meta["unverified_conditions"]}
+                compact_sources.append(compact_job_source)
+            else:
+                compact_sources.append(source)
+        prompt_payload["sources"] = compact_sources
+
+        if isinstance(prompt_payload.get("targets"), list):
+            compact_targets = []
+            for target in prompt_payload["targets"]:
+                if not isinstance(target, dict):
+                    compact_targets.append(target)
+                    continue
+                ja = target.get("job_analysis") if isinstance(target.get("job_analysis"), dict) else {}
+                compact_findings = [
+                    {
+                        "category": f.get("category"),
+                        "requirement": f.get("requirement"),
+                        "statement": f.get("statement"),
+                        "source_ids": list(dict.fromkeys(ev.get("chunk_id") for ev in (f.get("evidence") or []) if ev.get("chunk_id"))),
+                    }
+                    for f in (ja.get("findings") or [])
+                    if isinstance(f, dict)
+                ]
+                compact_target = {
+                    "target_id": target.get("target_id"),
+                    "title": target.get("title"),
+                    "target_type": target.get("target_type"),
+                    "source_ids": target.get("requirement_source_ids") or target.get("source_ids", []),
+                    "requirement_source_ids": target.get("requirement_source_ids", []),
+                    "retrieval_scope": target.get("retrieval_scope", {}),
+                    "job_analysis": {
+                        "summary": ja.get("summary", ""),
+                        "findings": compact_findings,
+                        "limitations": ja.get("limitations", []),
+                    },
+                }
+                omitted = omitted_by_target.get(str(target.get("target_id") or ""), 0)
+                if omitted:
+                    compact_target["omitted_unusable_job_sources"] = omitted
+                compact_targets.append(compact_target)
+            prompt_payload["targets"] = compact_targets
+
+        if digest.get("mode") == "evidence_digest":
+            prompt_payload["resume_prompt_note"] = (
+                "R1 已按上游 resume_analysis 提炼为逐字原文证据摘录，所有片段均取自完整简历原文；"
+                "引用时直接复制 R1 连续片段，未出现的经历仍保持未知。"
+            )
+        return {"messages": [HumanMessage(content=json.dumps(prompt_payload, ensure_ascii=False))]}
 
     def should_run(self, prepared: dict) -> bool:
         return bool(prepared["targets"]) and any(
@@ -371,6 +452,14 @@ class CareerDecisionAgent(BaseAgent):
     async def arun(self, payload: dict, config: RunnableConfig | None = None) -> dict:
         prepared = self.prepare(payload)
         result = await self._arun_prepared(prepared, config=config)
+        digest = prepared.get("_resume_digest") or {}
+        if digest:
+            result.setdefault("execution", {})["resume_prompt"] = {
+                "mode": digest.get("mode"),
+                "raw_chars": digest.get("raw_chars", 0),
+                "sent_chars": digest.get("sent_chars", 0),
+                "saved_chars": digest.get("saved_chars", 0),
+            }
         result.update(sources=prepared["sources"], input_limitations=prepared["input_limitations"])
         if result["status"] == "ok":
             try:

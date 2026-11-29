@@ -105,6 +105,7 @@ def _save_career_report_progress(username, job_id, stage, stage_label, detail, *
     with CAREER_REPORT_LOCK:
         live_job = CAREER_REPORT_JOBS.get(job_id)
         live_activity = dict(live_job.get("agent_activity") or {}) if live_job else report_state.get("agent_activity", {})
+        live_loops = list(live_job.get("harness_loops") or []) if live_job else list(report_state.get("harness_loops") or [])
     report_state.update(
         {
             "status": extra.get("status") or "running",
@@ -114,6 +115,7 @@ def _save_career_report_progress(username, job_id, stage, stage_label, detail, *
             "stage_detail": detail,
             "progress": build_stage_progress(stage),
             "agent_activity": dict(extra.get("agent_activity", live_activity)),
+            "harness_loops": list(extra.get("harness_loops", live_loops)),
             "error_message": str(extra.get("error_message") or ""),
             "generated_at": str(extra.get("generated_at") or report_state.get("generated_at") or ""),
             "report_id": str(extra.get("report_id") or report_state.get("report_id") or ""),
@@ -160,38 +162,64 @@ def _run_career_report_job(username, job_id, report_id, profile_payload, role_pa
     runtime_llm_with_caller = dict(runtime_llm_payload)
     runtime_llm_with_caller["document_cache"] = get_app().extensions["chat_service"].documents
     _ensure_not_cancelled()
+    with CAREER_REPORT_LOCK:
+        seed_job = dict(CAREER_REPORT_JOBS.get(job_id) or {})
+    start_stage = str(seed_job.get("stage") or "resume_analysis")
+    start_label = str(seed_job.get("stage_label") or stage_defs.get(start_stage, "工作流执行"))
+    start_detail = str(seed_job.get("stage_detail") or ("正在从已保存进度继续执行" if runtime_llm_payload.get("continuation") else "正在分析简历证据"))
+    agent_activity = {key: dict(val) for key, val in (seed_job.get("agent_activity") or {}).items() if isinstance(val, dict)}
+    harness_loops = [dict(item) for item in (seed_job.get("harness_loops") or []) if isinstance(item, dict)]
+    if runtime_llm_payload.get("continuation"):
+        agent_activity[start_stage] = {
+            "status": "active",
+            "message": start_detail,
+            "updated_at": datetime.now().isoformat(timespec="seconds"),
+        }
     _update_career_report_job(
         job_id,
         status="running",
         started_at=int(time.time()),
-        stage="resume_analysis",
-        stage_label=stage_defs.get("resume_analysis", "简历分析"),
-        stage_detail="正在恢复工作流或分析简历证据",
-        progress=build_stage_progress("resume_analysis"),
+        stage=start_stage,
+        stage_label=start_label,
+        stage_detail=start_detail,
+        progress=build_stage_progress(start_stage),
+        agent_activity={key: dict(val) for key, val in agent_activity.items()},
+        harness_loops=[dict(item) for item in harness_loops],
     )
     _save_career_report_progress(
         username,
         job_id,
-        "resume_analysis",
-        stage_defs.get("resume_analysis", "简历分析"),
-        "正在恢复工作流或分析简历证据",
+        start_stage,
+        start_label,
+        start_detail,
         model=model_name,
         generation_mode=generation_mode,
         report_id=report_id,
         status="running",
+        agent_activity={key: dict(val) for key, val in agent_activity.items()},
+        harness_loops=[dict(item) for item in harness_loops],
     )
 
-    agent_activity = {}
     activity_lock = threading.Lock()
+
+    def _loop_callback(loops):
+        if _is_career_report_job_cancelled(job_id):
+            return
+        with activity_lock:
+            harness_loops[:] = [dict(item) for item in (loops or [])]
+            snapshot_loops = [dict(item) for item in harness_loops]
+        _update_career_report_job(job_id, harness_loops=snapshot_loops)
 
     def _agent_status_callback(agent, status, detail):
         if _is_career_report_job_cancelled(job_id):
             return
         with activity_lock:
-            agent_activity[agent] = {"status": status, "message": str(detail)[:180],
+            agent_activity[agent] = {"status": status, "message": str(detail)[:4000],
                                      "updated_at": datetime.now().isoformat(timespec="seconds")}
             snapshot = {key: dict(value) for key, value in agent_activity.items()}
         _update_career_report_job(job_id, agent_activity=snapshot)
+        if status == "failed":
+            _log("节点失败", agent=agent, reason=str(detail)[:260])
 
     def _stage_callback(stage_key, stage_label, detail):
         _ensure_not_cancelled()
@@ -231,6 +259,7 @@ def _run_career_report_job(username, job_id, report_id, profile_payload, role_pa
             focus_role_id=focus_role_id,
             stage_callback=_stage_callback,
             agent_status_callback=_agent_status_callback,
+            loop_callback=_loop_callback,
             runtime_llm=runtime_llm_with_caller,
             model_name=model_name,
         )
@@ -314,22 +343,24 @@ def _run_career_report_job(username, job_id, report_id, profile_payload, role_pa
             report_id=report_id,
         )
     except Exception as exc:
-        get_app().logger.exception("career report generate failed")
-        _log("后台任务失败", elapsed=f"{time.perf_counter() - job_started:.1f}s", error=str(exc)[:220])
+        err_text = str(exc).strip() or type(exc).__name__
+        get_app().logger.error("career report generate failed (%s): %s", report_id, err_text)
+        _log("后台任务失败", elapsed=f"{time.perf_counter() - job_started:.1f}s", error=err_text[:300])
         _update_career_report_job(
             job_id,
             status="failed",
             finished_at=int(time.time()),
-            message=str(exc),
+            stage_detail=err_text[:240],
+            message=err_text,
         )
         _save_career_report_progress(
             username,
             job_id,
             str((CAREER_REPORT_JOBS.get(job_id) or {}).get("stage") or "resume_analysis"),
             str((CAREER_REPORT_JOBS.get(job_id) or {}).get("stage_label") or "工作流执行"),
-            "报告生成失败",
+            err_text[:240],
             status="failed",
-            error_message=str(exc),
+            error_message=err_text,
             model=model_name,
             generation_mode=generation_mode,
             report_id=report_id,

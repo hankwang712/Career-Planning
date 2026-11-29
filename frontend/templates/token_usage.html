@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Token 计量看板 · 智航生涯</title>
+    <link rel="icon" href="{{ url_for('static', filename='brand/icon.png') }}" type="image/png" sizes="any">
+    {% include "partials/head_fonts.html" %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='design-refresh.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='token-usage.css') }}">
+      <script src="{{ url_for('static', filename='return-nav.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='token-usage.js') }}" defer></script>
+</head>
+<body class="tu-body">
+    <header class="tu-topbar">
+        <div class="tu-topbar-inner">
+            <div class="tu-breadcrumb">
+                <a class="tu-back" href="{{ url_for('site.index', _anchor='dashboard') }}" data-return-last="1">← 工作台</a>
+                <span class="tu-sep" aria-hidden="true">/</span>
+                <span class="tu-crumb-current">Token 计量</span>
+            </div>
+            <div class="tu-top-actions">
+                <div class="tu-range-group" role="tablist" aria-label="统计时间范围">
+                    <button type="button" class="tu-range-btn" data-days="7">近 7 天</button>
+                    <button type="button" class="tu-range-btn is-active" data-days="14">近 14 天</button>
+                    <button type="button" class="tu-range-btn" data-days="30">近 30 天</button>
+                </div>
+                <button type="button" id="tuRefreshBtn" class="tu-btn tu-btn-ghost">刷新</button>
+                <a href="/system-settings" class="tu-btn tu-btn-ghost">系统配置</a>
+            </div>
+        </div>
+    </header>
+
+    <main class="tu-main">
+        <section class="tu-hero">
+            <div class="tu-hero-left">
+                <span class="tu-hero-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>
+                    </svg>
+                </span>
+                <div>
+                    <h1 class="tu-title">每日 Token 计量看板</h1>
+                    <p class="tu-sub" id="tuWindowSubtitle">统计每日模型消耗（输入 / 输出 Token、调用次数与平均耗时）</p>
+                </div>
+            </div>
+            <div class="tu-hero-right">
+                <span class="tu-live-pill"><i aria-hidden="true"></i>本地实时统计</span>
+                <button type="button" id="tuClearBtn" class="tu-btn tu-btn-danger-ghost">清空记录</button>
+            </div>
+        </section>
+
+        <section class="tu-kpi-grid" aria-label="核心计量指标">
+            <article class="tu-kpi-card tu-kpi-primary">
+                <span class="tu-kpi-label">今日消耗 Token</span>
+                <strong class="tu-kpi-value" id="kpiTodayTokens">—</strong>
+                <span class="tu-kpi-meta" id="kpiTodaySplit">输入 — · 输出 —</span>
+            </article>
+            <article class="tu-kpi-card">
+                <span class="tu-kpi-label">今日调用次数</span>
+                <strong class="tu-kpi-value" id="kpiTodayCalls">—</strong>
+                <span class="tu-kpi-meta" id="kpiTodayRate">成功率 —</span>
+            </article>
+            <article class="tu-kpi-card">
+                <span class="tu-kpi-label" id="kpiWindowLabel">近 14 天总计 Token</span>
+                <strong class="tu-kpi-value" id="kpiWindowTokens">—</strong>
+                <span class="tu-kpi-meta" id="kpiWindowAvg">日均 —</span>
+            </article>
+            <article class="tu-kpi-card">
+                <span class="tu-kpi-label">平均响应耗时</span>
+                <strong class="tu-kpi-value" id="kpiAvgLatency">—</strong>
+                <span class="tu-kpi-meta" id="kpiActiveDays">活跃天数 —</span>
+            </article>
+        </section>
+
+        <section class="tu-card tu-chart-card" aria-labelledby="tuDailyTitle">
+            <header class="tu-card-head">
+                <div class="tu-card-title-wrap">
+                    <h2 id="tuDailyTitle">每日 Token 消耗趋势</h2>
+                </div>
+                <div class="tu-legend" aria-hidden="true">
+                    <span><i class="dot-prompt"></i>输入（Prompt）</span>
+                    <span><i class="dot-comp"></i>输出（Completion）</span>
+                </div>
+            </header>
+            <div class="tu-chart-wrap" id="tuDailyChart">
+                <div class="tu-empty">正在加载每日趋势…</div>
+            </div>
+        </section>
+
+        <div class="tu-split-grid">
+            <section class="tu-card" aria-labelledby="tuFeatureTitle">
+                <header class="tu-card-head">
+                    <h2 id="tuFeatureTitle">按功能模块分布</h2>
+                </header>
+                <div class="tu-list-body" id="tuFeatureList">
+                    <div class="tu-empty">暂无调用记录</div>
+                </div>
+            </section>
+
+            <section class="tu-card" aria-labelledby="tuModelTitle">
+                <header class="tu-card-head">
+                    <h2 id="tuModelTitle">按模型分布</h2>
+                </header>
+                <div class="tu-list-body" id="tuModelList">
+                    <div class="tu-empty">暂无调用记录</div>
+                </div>
+            </section>
+        </div>
+
+        <section class="tu-card" aria-labelledby="tuRecentTitle">
+            <header class="tu-card-head">
+                <h2 id="tuRecentTitle">最近调用明细</h2>
+                <span class="tu-count-chip" id="tuRecentCount">0 条</span>
+            </header>
+            <div class="tu-table-wrap">
+                <table class="tu-table">
+                    <thead>
+                        <tr>
+                            <th>时间</th>
+                            <th>功能模块</th>
+                            <th>模型</th>
+                            <th class="num">输入 Token</th>
+                            <th class="num">输出 Token</th>
+                            <th class="num">总计</th>
+                            <th class="num">耗时</th>
+                            <th>状态</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tuRecentBody">
+                        <tr><td colspan="8" class="tu-empty-cell">暂无调用记录</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <div id="tuTooltip" class="tu-tooltip" hidden></div>
+    {% include "partials/workspace_console.html" %}
+</body>
+</html>

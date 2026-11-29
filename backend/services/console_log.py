@@ -3,6 +3,7 @@ from collections import deque
 import logging
 from threading import Lock
 import time
+import warnings
 
 _LOCK = Lock()
 _SEQ = 0
@@ -49,12 +50,53 @@ class _RingLogHandler(logging.Handler):
 _HANDLER_INSTALLED = False
 
 
+_NOISY_LOGGERS = (
+    ("httpx", logging.WARNING),
+    ("httpcore", logging.WARNING),
+    ("openai", logging.WARNING),
+    ("urllib3", logging.WARNING),
+    ("trafilatura", logging.ERROR),
+    ("htmldate", logging.ERROR),
+    ("courlan", logging.ERROR),
+    ("PIL", logging.WARNING),
+    ("fontTools", logging.WARNING),
+)
+
+
+class _NoiseFilter(logging.Filter):
+    """Drop low-value third-party INFO/WARNING chatter on root handlers even if logger levels are reset."""
+
+    def filter(self, record):
+        name = record.name or ""
+        if name.startswith(("httpx", "httpcore", "openai", "urllib3", "PIL", "fontTools")):
+            return record.levelno >= logging.WARNING
+        if name.startswith(("trafilatura", "htmldate", "courlan")):
+            return record.levelno >= logging.ERROR
+        return True
+
+
+_NOISE_FILTER = _NoiseFilter()
+
+
+def silence_noisy_loggers():
+    """Suppress high-volume third-party HTTP/HTML extraction chatter so business logs and errors stand out."""
+    warnings.filterwarnings("ignore", message="Palette images with Transparency", category=UserWarning)
+    for name, level in _NOISY_LOGGERS:
+        logging.getLogger(name).setLevel(level)
+    root = logging.getLogger()
+    for existing in root.handlers:
+        if _NOISE_FILTER not in existing.filters:
+            existing.addFilter(_NOISE_FILTER)
+
+
 def install_logging_handler():
     global _HANDLER_INSTALLED
+    silence_noisy_loggers()
     if _HANDLER_INSTALLED:
         return
     handler = _RingLogHandler()
     handler.setLevel(logging.INFO)
+    handler.addFilter(_NOISE_FILTER)
     handler.setFormatter(logging.Formatter("%(name)s · %(message)s"))
     logging.getLogger().addHandler(handler)
     _HANDLER_INSTALLED = True

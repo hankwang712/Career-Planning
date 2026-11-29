@@ -34,7 +34,7 @@ def capture_provenance(inputs, profile, model_name):
     prompt_dir = PROJECT_ROOT / "backend" / "advisor" / "prompt"
     prompts = {path.stem: sha256(path.read_bytes()).hexdigest()
                for path in sorted(prompt_dir.glob("*.py")) if path.name != "__init__.py"}
-    workflow = PROJECT_ROOT / "backend" / "advisor" / "report_workflow.py"
+    workflow = PROJECT_ROOT / "backend" / "advisor" / "harness" / "report_runner.py"
     return {
         "captured_at": datetime.now(ZoneInfo("Asia/Shanghai")).isoformat(),
         "report_version": REPORT_VERSION, "initial_model": model_name,

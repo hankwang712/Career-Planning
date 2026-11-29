@@ -128,18 +128,33 @@ class ResumeAnalysisAgent(BaseAgent):
                 errors.extend(verify_resume_grounding(self.model_dump(), prepared))
                 if errors:
                     raise ValueError("；".join(errors))
+                raw_norm = normalize_quote(prepared.get("raw_resume", ""))
+                add_norm = normalize_quote(prepared.get("additional_evidence", ""))
                 for fact in self.career_profile:
                     quote = normalize_quote(fact.quote)
                     source = normalize_quote(prepared.get(fact.source, ""))
+                    if quote and quote not in source and quote in raw_norm:
+                        fact.source = "raw_resume"
+                        source = raw_norm
                     if not quote or quote not in source:
-                        raise ValueError(f"职业画像 {fact.field} 的 quote 不是 {fact.source} 的连续原文（该来源{'为空' if not source else '未含此引文'}）；"
+                        raise ValueError(f"职业画像 {fact.field} 的 quote 不是 {fact.source} 的连续原文（错误引文：{fact.quote[:60]!r}，该来源{'为空' if not source else '未含此引文'}）；"
                                          "请删除该画像项或引用真实来源，不把 target_role/preferences 复制成 additional_evidence")
                 for highlight in self.highlights:
                     for evidence in highlight.evidence:
-                        if evidence.source == "education_context" or evidence.status == "missing" or not normalize_quote(evidence.quote) or normalize_quote(evidence.quote) not in normalize_quote(prepared.get(evidence.source, "")):
-                            raise ValueError("简历优势必须引用用户材料中的真实连续原文")
+                        q_norm = normalize_quote(evidence.quote)
+                        if q_norm and evidence.source != "raw_resume" and q_norm in raw_norm:
+                            evidence.source = "raw_resume"
+                        elif q_norm and evidence.source != "additional_evidence" and add_norm and q_norm in add_norm:
+                            evidence.source = "additional_evidence"
+                        src_norm = normalize_quote(prepared.get(evidence.source, ""))
+                        if evidence.source == "education_context" or evidence.status == "missing" or not q_norm or q_norm not in src_norm:
+                            raise ValueError(
+                                f"简历优势「{highlight.title}」的引文必须是用户材料中的真实连续原文"
+                                f"（当前 source={evidence.source}, status={evidence.status}, 错误引文：{evidence.quote[:60]!r}）；"
+                                "请直接逐字复制简历中的连续句子，不要拼接或改写"
+                            )
                     if highlight.visibility == "understated" and not highlight.suggestion:
-                        raise ValueError("表达不足的优势必须说明如何突出已有事实")
+                        raise ValueError(f"表达不足的优势「{highlight.title}」必须说明如何突出已有事实")
                 return self
 
         return EvidencedResumeAnalysis

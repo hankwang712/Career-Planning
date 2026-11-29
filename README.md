@@ -348,6 +348,8 @@ npm run test:unit                            # 前端单元测试
 npm run test:browser --workspace frontend    # 浏览器端到端测试（需 Playwright Chromium）
 ```
 
+后续 Agent 化改造的目标、架构、工具协议与阶段验收见 [Agent 化改造与后续开发计划](docs/agent-development-plan.md)。
+
 ---
 
 <a id="development"></a>

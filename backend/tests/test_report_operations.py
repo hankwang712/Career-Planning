@@ -11,12 +11,8 @@ import unittest
 from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
-from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
-from langgraph.types import Command
-
+from backend.advisor.harness import InMemoryCheckpointStore, ReviewResume, SqliteCheckpointStore, build_report_harness
 from backend.advisor.operations import OperationBusy, OperationStore
-from backend.advisor.report_workflow import build_report_graph
 from backend.services.report.provenance import execution_context
 from backend.services.report import workflow as report_service
 
@@ -245,7 +241,7 @@ class GraphTests(unittest.IsolatedAsyncioTestCase):
         return Agent()
 
     def graph(self, saver=None, callback=None):
-        return build_report_graph(lambda: None, checkpointer=saver or InMemorySaver(), agent_factory=self.factory,
+        return build_report_harness(lambda: None, checkpointer=saver or InMemoryCheckpointStore(), agent_factory=self.factory,
             agent_status_callback=callback, operation_store=self.store, operation_context={"model": "fixture", "code": "v1"})
 
     async def test_success_survives_missing_graph_checkpoint(self):
@@ -267,7 +263,7 @@ class GraphTests(unittest.IsolatedAsyncioTestCase):
             if name == "job_analysis" and status == "done" and not crashed:
                 crashed = True
                 raise RuntimeError("simulated interruption before node checkpoint")
-        saver = InMemorySaver()
+        saver = InMemoryCheckpointStore()
         graph = self.graph(saver, callback)
         config = {"configurable": {"thread_id": "user:report"}}
         with self.assertRaisesRegex(RuntimeError, "simulated interruption"):
@@ -289,7 +285,7 @@ class GraphTests(unittest.IsolatedAsyncioTestCase):
     async def test_date_sensitive_stages_are_not_reused_on_next_day(self):
         config = {"configurable": {"thread_id": "user:report"}}
         today = datetime.now(ZoneInfo("Asia/Shanghai"))
-        with patch("backend.advisor.report_workflow.datetime", wraps=datetime) as clock:
+        with patch("backend.advisor.harness.report_runner.datetime", wraps=datetime) as clock:
             clock.now.return_value = today
             await self.graph().ainvoke(deepcopy(self.inputs), config)
             clock.now.return_value = today + timedelta(days=1)
@@ -301,21 +297,196 @@ class GraphTests(unittest.IsolatedAsyncioTestCase):
     async def test_persistent_checkpoint_reopens_and_resumes_user_review(self):
         path = str(Path(self.tmp.name) / "checkpoints.sqlite3")
         config = {"configurable": {"thread_id": "user:report"}}
-        async with AsyncSqliteSaver.from_conn_string(path) as saver:
-            await self.graph(saver).ainvoke(deepcopy(self.inputs), config, durability="sync")
+        saver = SqliteCheckpointStore(path)
+        await self.graph(saver).ainvoke(deepcopy(self.inputs), config, durability="sync")
         counts = self.calls.copy()
-        async with AsyncSqliteSaver.from_conn_string(path) as saver:
-            graph = self.graph(saver)
-            snapshot = await graph.aget_state(config)
-            self.assertEqual(snapshot.next, ("review",))
-            result = await graph.ainvoke(Command(resume={"target_id": "T1", "constraints": {
-                "weekly_hours": 10, "deadline": (datetime.now(ZoneInfo("Asia/Shanghai")) + timedelta(days=30)).date().isoformat()}}),
-                config, durability="sync")
-            self.assertFalse((await graph.aget_state(config)).next)
+        reopened = SqliteCheckpointStore(path)
+        graph = self.graph(reopened)
+        snapshot = await graph.aget_state(config)
+        self.assertEqual(snapshot.next, ("review",))
+        result = await graph.ainvoke(ReviewResume({"target_id": "T1", "constraints": {
+            "weekly_hours": 10, "deadline": (datetime.now(ZoneInfo("Asia/Shanghai")) + timedelta(days=30)).date().isoformat()}}),
+            config, durability="sync")
+        self.assertFalse((await graph.aget_state(config)).next)
         self.assertEqual(self.calls["resume_analysis"], counts["resume_analysis"])
         self.assertEqual(self.calls["job_analysis"], counts["job_analysis"])
         self.assertEqual(self.calls["action_planning"], 1)
         self.assertIn("operation_id", result["results"]["action_planning"]["execution"])
+
+    async def test_evidence_supplement_and_clarification_revise(self):
+        supplement_requested = {"done": False}
+        calls = self.calls
+
+        def factory(name):
+            class Agent:
+                async def arun(self, payload, config=None):
+                    calls[name] += 1
+                    if name == "resume_analysis":
+                        return {
+                            "agent": name, "status": "ok", "sources": [], "execution": {"model_calls": 1},
+                            "data": {"summary": "简历摘要", "followup_questions": ["是否接受上海工作？"], "missing_information": [], "experiences": []},
+                        }
+                    if name == "job_analysis":
+                        is_supplement = bool(payload.get("question"))
+                        chunk_id = "JD_SUP" if is_supplement else "JD_INIT"
+                        return {
+                            "agent": name, "status": "ok", "execution": {"model_calls": 1},
+                            "sources": [{"chunk_id": chunk_id, "content": f"岗位原文 {chunk_id}", "file_path": "jobs.txt#record=1"}],
+                            "data": {"summary": f"岗位分析 {chunk_id}", "findings": [], "related_roles": [], "source_assessments": [], "limitations": []},
+                        }
+                    if name == "career_decision":
+                        evidence_reqs = []
+                        if not supplement_requested["done"]:
+                            supplement_requested["done"] = True
+                            evidence_reqs = [{"target_id": "T1", "question": "是否要求 Python 经验", "reason": "核验核心技能要求"}]
+                        return {
+                            "agent": name, "status": "ok", "sources": [], "execution": {"model_calls": 1},
+                            "data": {"summary": "决策摘要", "assessments": [], "evidence_requests": evidence_reqs,
+                                     "followup_questions": ["每周可投入多少小时？"], "limitations": []},
+                        }
+                    return {
+                        "agent": name, "status": "ok", "sources": [], "execution": {"model_calls": 1},
+                        "data": {"summary": "行动规划", "tasks": [], "limitations": []},
+                    }
+            return Agent()
+
+        saver = InMemoryCheckpointStore()
+        runner = build_report_harness(lambda: None, checkpointer=saver, agent_factory=factory, operation_store=self.store)
+        config = {"configurable": {"thread_id": "user:report-collab"}}
+        await runner.ainvoke(deepcopy(self.inputs), config)
+        snap = await runner.aget_state(config)
+        self.assertEqual(snap.next, ("review",))
+        self.assertEqual(snap.values["evidence_rounds"], 1)
+        self.assertEqual(snap.values["evidence_attempts"][0]["outcome"], "added")
+        # Verify frontend snapshot contract
+        public = report_service._snapshot(snap)
+        self.assertTrue(public["checkpoint_id"])
+        self.assertIsNotNone(public["review"])
+        self.assertIsNotNone(public["review_ui"])
+        self.assertEqual(public["collaboration"]["rounds_used"], 1)
+        # Resume with clarification answer -> triggers revise -> re-runs resume_analysis + career_decision -> action_planning
+        resume_payload = {
+            "target_id": "T1",
+            "constraints": {"weekly_hours": 8, "deadline": (datetime.now(ZoneInfo("Asia/Shanghai")) + timedelta(days=30)).date().isoformat()},
+            "answers": {"resume_analysis": [{"question": "是否接受上海工作？", "answer": "可以接受"}]},
+        }
+        final = await runner.ainvoke(ReviewResume(resume_payload), config)
+        self.assertFalse((await runner.aget_state(config)).next)
+        self.assertEqual(calls["resume_analysis"], 2)
+        self.assertEqual(calls["career_decision"], 3)
+        self.assertEqual(calls["action_planning"], 1)
+        self.assertIn("action_planning", final["results"])
+
+    async def test_recruitment_search_failure_degrades_gracefully(self):
+        self.fail.add("recruitment_search")
+        inputs = deepcopy(self.inputs)
+        inputs["input"]["recruitment"] = {"request": "上海 Python 后端"}
+        saver = InMemoryCheckpointStore()
+        config = {"configurable": {"thread_id": "user:report-fallback"}}
+        state = await self.graph(saver).ainvoke(inputs, config)
+        self.assertEqual(state["results"]["recruitment_search"]["data"]["outcome"], "unavailable")
+        self.assertEqual((await self.graph(saver).aget_state(config)).next, ("review",))
+
+    async def test_single_clear_target_auto_skips_review_and_runs_planning(self):
+        calls = self.calls
+        loop_events = []
+
+        def clear_factory(name):
+            class Agent:
+                async def arun(self, payload, config=None):
+                    calls[name] += 1
+                    if name == "career_decision":
+                        return {
+                            "agent": name, "status": "ok", "sources": [], "execution": {"model_calls": 1},
+                            "data": {
+                                "summary": "单目标条件明确",
+                                "assessments": [{"target_id": "T1", "decision": "recommended", "conclusion": "匹配", "checks": [{"check_id": "C1"}]}],
+                                "evidence_requests": [],
+                                "followup_questions": [],
+                                "limitations": [],
+                            },
+                        }
+                    return {"agent": name, "status": "ok", "sources": [], "execution": {"model_calls": 1}, "data": {"summary": "ok", "tasks": []}}
+            return Agent()
+
+        saver = InMemoryCheckpointStore()
+        runner = build_report_harness(lambda: None, checkpointer=saver, agent_factory=clear_factory,
+                                      loop_callback=lambda loops: loop_events.append(loops), operation_store=self.store)
+        config = {"configurable": {"thread_id": "user:report-auto"}}
+        final = await runner.ainvoke(deepcopy(self.inputs), config)
+        snap = await runner.aget_state(config)
+        self.assertFalse(snap.next)
+        self.assertIsNone(snap.review)
+        self.assertEqual(final["review_auto_skipped"]["reason"], "single_target_clear")
+        self.assertEqual(final["review"]["target_id"], "T1")
+        self.assertEqual(calls["action_planning"], 1)
+        self.assertEqual(loop_events, [])
+
+    async def test_multi_target_requires_review_even_without_questions(self):
+        def multi_factory(name):
+            class Agent:
+                async def arun(self, payload, config=None):
+                    if name == "career_decision":
+                        return {
+                            "agent": name, "status": "ok", "sources": [], "execution": {"model_calls": 1},
+                            "data": {
+                                "summary": "双方向对照",
+                                "assessments": [
+                                    {"target_id": "T1", "decision": "recommended", "conclusion": "匹配", "checks": [{"check_id": "C1"}]},
+                                    {"target_id": "T2", "decision": "conditional", "conclusion": "备选", "checks": [{"check_id": "C2"}]},
+                                ],
+                                "evidence_requests": [],
+                                "followup_questions": [],
+                                "limitations": [],
+                            },
+                        }
+                    return {"agent": name, "status": "ok", "sources": [], "execution": {"model_calls": 1}, "data": {"summary": "ok"}}
+            return Agent()
+
+        saver = InMemoryCheckpointStore()
+        runner = build_report_harness(lambda: None, checkpointer=saver, agent_factory=multi_factory, operation_store=self.store)
+        config = {"configurable": {"thread_id": "user:report-multi"}}
+        inputs = {"input": {"raw_resume": "简历原文", "targets": ["Python开发", "AI应用工程师"], "job_filters": {}}}
+        await runner.ainvoke(inputs, config)
+        snap = await runner.aget_state(config)
+        self.assertEqual(snap.next, ("review",))
+        self.assertIsNotNone(snap.review)
+
+    async def test_parallel_failure_cancels_siblings_immediately(self):
+        sibling_cancelled = asyncio.Event()
+        sibling_started = asyncio.Event()
+
+        def fail_fast_factory(name):
+            class Agent:
+                async def arun(self, payload, config=None):
+                    if name == "resume_analysis":
+                        await sibling_started.wait()
+                        return {"agent": name, "status": "validation_failed", "data": {}, "error": "模拟校验失败"}
+                    if name == "job_analysis":
+                        sibling_started.set()
+                        try:
+                            await asyncio.sleep(30)
+                        except asyncio.CancelledError:
+                            sibling_cancelled.set()
+                            raise
+                    return {"agent": name, "status": "ok", "sources": [], "data": {"summary": "ok"}}
+            return Agent()
+
+        statuses = {}
+        saver = InMemoryCheckpointStore()
+        runner = build_report_harness(
+            lambda: None,
+            checkpointer=saver,
+            agent_factory=fail_fast_factory,
+            agent_status_callback=lambda n, s, d: statuses.__setitem__(n, (s, d)),
+            operation_store=self.store,
+        )
+        config = {"configurable": {"thread_id": "user:report-failfast"}}
+        with self.assertRaisesRegex(Exception, "模拟校验失败"):
+            await asyncio.wait_for(runner.ainvoke(deepcopy(self.inputs), config), timeout=3.0)
+        self.assertTrue(sibling_cancelled.is_set())
+        self.assertEqual(statuses["resume_analysis"][0], "failed")
+        self.assertEqual(statuses["job_analysis"][0], "canceled")
 
 
 class ServiceTests(unittest.TestCase):

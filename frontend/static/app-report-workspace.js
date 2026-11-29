@@ -233,7 +233,11 @@ function reportAgentConsoleResult(key) {
 function reportAgentConsoleSummary(item, state) {
   if (item.nodeStatus === "waiting") return "请确认目标方向与时间安排";
   const result = reportAgentConsoleResult(item.key);
-  if (item.nodeStatus === "failed") return String(result?.error || state?.agent_activity?.[item.key]?.message || state?.error_message || "执行未完成，点击查看原因");
+  const activity = state?.agent_activity?.[item.key];
+  if (item.nodeStatus === "failed") {
+    const errText = String(result?.error || activity?.message || reportAgentConsoleState.snapshot?.errors?.[0] || state?.error_message || "执行未完成，点击查看原因");
+    return errText;
+  }
   const data = result?.data || result;
   if (item.nodeStatus === "done" && data) {
     if (typeof data.summary === "string" && data.summary) return data.summary;
@@ -308,7 +312,22 @@ function renderReportAgentInspector(mapEl) {
     const activity = state?.agent_activity?.[item.key];
     content = `<h4>最新执行记录</h4><p>状态：${reportMaLegendStatusText(item.nodeStatus)}</p>${activity ? `<p>${escHtml(activity.updated_at || "")}</p><p>${escHtml(activity.message || "")}</p>` : `<p>暂无节点执行记录。</p>`}${result?.error ? `<p class="report-inspector-error">${escHtml(String(result.error))}</p>` : ""}${item.nodeStatus === "failed" ? json(snapshot?.errors?.length ? snapshot.errors : null, "暂无额外错误记录。") : ""}<small>这里展示服务端最新记录；完整日志流尚未接入。</small>`;
   } else {
-    content = `<div class="report-inspector-summary"><span>${reportMaLegendStatusText(item.nodeStatus)}</span><p>${escHtml(reportAgentConsoleSummary(item, state))}</p></div><dl class="report-inspector-metrics">${reportAgentMetrics(item).map(([label, value]) => `<div><dt>${label}</dt><dd>${escHtml(value)}</dd></div>`).join("")}</dl><h4>输入来源</h4><p>${escHtml(REPORT_AGENT_INPUTS[item.key][0])}</p><h4>下一步</h4><p>${escHtml(reportAgentNextStep(item))}</p>`;
+    const activity = state?.agent_activity?.[item.key];
+    const failureRaw = item.nodeStatus === "failed"
+      ? String(result?.error || activity?.message || snapshot?.errors?.join("；") || state?.error_message || "")
+      : "";
+    const failureLines = failureRaw
+      ? failureRaw.split(/[；;]+/).map((s) => s.trim()).filter(Boolean)
+      : [];
+    const failureBlock = failureLines.length
+      ? `<div class="report-inspector-error" role="alert"><strong>失败原因</strong>${failureLines.length > 1
+        ? `<ul>${failureLines.map((line) => `<li>${escHtml(line)}</li>`).join("")}</ul>`
+        : `<p>${escHtml(failureLines[0])}</p>`}</div>`
+      : "";
+    const summaryText = item.nodeStatus === "failed"
+      ? "当前节点执行未通过，完整错误信息见下方。"
+      : reportAgentConsoleSummary(item, state);
+    content = `<div class="report-inspector-summary"><span>${reportMaLegendStatusText(item.nodeStatus)}</span><p>${escHtml(summaryText)}</p></div>${failureBlock}<dl class="report-inspector-metrics">${reportAgentMetrics(item).map(([label, value]) => `<div><dt>${label}</dt><dd>${escHtml(value)}</dd></div>`).join("")}</dl><h4>输入来源</h4><p>${escHtml(REPORT_AGENT_INPUTS[item.key][0])}</p><h4>下一步</h4><p>${escHtml(reportAgentNextStep(item))}</p>`;
   }
   panel.hidden = Boolean(ui.collapsed);
   const html = `<header><div><small>AGENT 执行详情</small><h3>${escHtml(item.title)}</h3><p>${escHtml(item.detail)}</p></div><button type="button" data-agent-close aria-label="关闭执行详情">×</button></header><div class="report-inspector-tabs" role="tablist" aria-label="执行详情分类">${tabs.map(([key, title]) => `<button type="button" role="tab" data-agent-tab="${key}" aria-selected="${ui.tab === key}" aria-controls="reportAgentInspectorContent" id="reportAgentTab-${key}">${title}</button>`).join("")}</div><div class="report-inspector-content" id="reportAgentInspectorContent" role="tabpanel" aria-labelledby="reportAgentTab-${ui.tab}">${ui.loading && !ui.snapshot ? '<p class="report-inspector-loading" role="status">正在读取已保存的执行结果…</p>' : ""}${ui.error ? `<p class="report-inspector-error" role="alert">${escHtml(ui.error)}</p><button type="button" data-agent-refresh>重新读取</button>` : ""}${content}</div>${item.nodeStatus === "failed" && snapshot?.checkpoint_id && state?.status === "failed" ? `<button type="button" class="report-inspector-action" data-agent-retry ${ui.retrying ? "disabled" : ""}>${ui.retrying ? "正在恢复…" : "从已保存进度重试流程"}</button>` : item.nodeStatus === "waiting" ? '<button type="button" class="report-inspector-action" data-agent-confirm>补充信息并确认</button>' : ""}`;
@@ -417,15 +436,26 @@ function bindReportAgentBoard(mapEl) {
   if (mapEl.dataset.boardBound) return;
   mapEl.dataset.boardBound = "1";
   mapEl.addEventListener("wheel", (event) => {
-    const canvas = event.target.closest(".report-console-canvas");
+    const targetEl = event.target instanceof Element ? event.target : (event.target instanceof Node ? event.target.parentElement : null);
+    const canvas = targetEl?.closest(".report-console-canvas");
     if (!canvas) return;
     event.preventDefault();
+    event.stopPropagation();
     const rect = canvas.getBoundingClientRect();
-    const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1);
-    zoomReportAgentBoard(mapEl, Math.exp(-Math.max(-600, Math.min(600, delta)) * .0015), {
-      x: event.clientX - rect.left - canvas.clientLeft, y: event.clientY - rect.top - canvas.clientTop
-    });
-  }, { passive: false });
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
+    const dy = event.deltaY * unit;
+    if (Math.abs(dy) > 0) {
+      zoomReportAgentBoard(mapEl, Math.exp(-Math.max(-600, Math.min(600, dy)) * .0015), {
+        x: event.clientX - rect.left - canvas.clientLeft,
+        y: event.clientY - rect.top - canvas.clientTop
+      });
+    } else if (Math.abs(event.deltaX) > 0) {
+      if (!reportAgentCamera.initialized) fitReportAgentBoard(mapEl);
+      reportAgentCamera.x -= event.deltaX * unit;
+      reportAgentCamera.autoFit = false;
+      applyReportAgentCamera(mapEl);
+    }
+  }, { passive: false, capture: true });
   mapEl.addEventListener("pointerdown", (event) => {
     if (!event.isPrimary || ![0, 1].includes(event.button) || !event.target.closest(".report-console-canvas") || event.target.closest("button, a, input, .report-agent-hover")) return;
     if (event.button === 1) event.preventDefault();
@@ -532,7 +562,22 @@ function bindReportAgentConsole(mapEl) {
       mapEl.querySelector(`[data-agent-tab="${reportAgentConsoleState.tab}"]`)?.focus({ preventScroll: true });
     } else if (event.target.closest("[data-agent-refresh]")) void loadReportAgentSnapshot(mapEl, true);
     else if (event.target.closest("[data-agent-confirm]")) window.ReportReview?.autoOpen(true);
-    else if (event.target.closest("[data-agent-retry]") && !reportAgentConsoleState.retrying) {
+    else if (event.target.closest("[data-loop-focus]")) {
+      const chip = event.target.closest("[data-loop-focus]");
+      const targetKey = chip.getAttribute("data-loop-focus");
+      const loopId = chip.getAttribute("data-loop-id") || "";
+      mapEl.querySelectorAll(".report-loop-group.is-highlighted").forEach((el) => el.classList.remove("is-highlighted"));
+      if (loopId) mapEl.querySelector(`.report-loop-group[data-loop-id="${loopId}"]`)?.classList.add("is-highlighted");
+      if (targetKey) {
+        reportAgentConsoleState.selected = targetKey;
+        reportAgentConsoleState.collapsed = false;
+        reportAgentConsoleState.tab = "overview";
+        mapEl.querySelector(".report-agent-console")?.classList.add("has-selection");
+        renderReportAgentInspector(mapEl);
+        requestAnimationFrame(() => resizeReportAgentBoard(mapEl));
+        void loadReportAgentSnapshot(mapEl);
+      }
+    } else if (event.target.closest("[data-agent-retry]") && !reportAgentConsoleState.retrying) {
       const snapshot = reportAgentConsoleState.snapshot, state = getReportRuntimeState();
       if (!snapshot?.checkpoint_id || state?.status !== "failed") return;
       reportAgentConsoleState.retrying = true;
@@ -597,31 +642,72 @@ function renderReportAgentMap(profile, roles) {
     if (["failed", "error", "canceled", "cancelled"].includes(status) && activity?.status === "failed") nodeStatus = "failed";
     else if (["failed", "error", "canceled", "cancelled"].includes(status) && nodeStatus === "active") nodeStatus = "pending";
     if (item.key === "review" && status === "waiting_input") nodeStatus = "waiting";
+    if (item.key === "review" && reportAgentConsoleState.snapshot?.review_auto_skipped) nodeStatus = "skipped";
     return { ...item, nodeStatus };
   });
-  const nodeHtml = nodes
-    .map((item, index) => {
-      const step = String(index + 1).padStart(2, "0");
-      const hub = item.key === "career_decision" ? " hub" : "";
-      return `
+
+  const loopsRaw = (Array.isArray(state?.harness_loops) && state.harness_loops.length)
+    ? state.harness_loops
+    : (Array.isArray(reportAgentConsoleState.snapshot?.loops) && reportAgentConsoleState.snapshot.loops.length)
+      ? reportAgentConsoleState.snapshot.loops
+      : (reportAgentConsoleState.snapshot?.collaboration?.rounds_used > 0
+        ? [{
+          id: "evidence_supplement",
+          kind: "evidence_supplement",
+          from: "career_decision",
+          to: "job_analysis",
+          label: "证据补查循环",
+          round: reportAgentConsoleState.snapshot.collaboration.rounds_used,
+          max_rounds: reportAgentConsoleState.snapshot.collaboration.round_limit || 2,
+          status: running && activeStage === "job_analysis" ? "active" : "done",
+          detail: `已执行 ${reportAgentConsoleState.snapshot.collaboration.rounds_used} 轮岗位证据定向补查`
+        }]
+        : []);
+  const loops = loopsRaw.filter((item) => item && item.from && item.to);
+  const loopByTarget = new Map(loops.map((item) => [item.to, item]));
+
+  const visibleNodes = nodes.filter((item) => !["pending", "skipped"].includes(item.nodeStatus));
+  const parallelKeys = new Set(["resume_analysis", "job_analysis", "recruitment_search"]);
+  const renderNodeCard = (item, visibleIndex) => {
+    const step = String(visibleIndex + 1).padStart(2, "0");
+    const hub = item.key === "career_decision" ? " hub" : "";
+    const loopInfo = loopByTarget.get(item.key);
+    const loopBadge = loopInfo
+      ? `<span class="report-agent-loop-pill is-${escHtml(loopInfo.status || "done")}" title="${escHtml(loopInfo.detail || loopInfo.label)}">↻${Number(loopInfo.round || 1)}</span>`
+      : `<span class="report-agent-loop-pill" hidden></span>`;
+    return `
     <article class="report-agent-node report-task-card is-${escHtml(item.nodeStatus)}${hub}" data-agent-key="${escHtml(item.key)}" role="button" tabindex="0" aria-label="查看${escHtml(item.title)}执行详情" aria-expanded="${reportAgentConsoleState.selected === item.key && !reportAgentConsoleState.collapsed}">
       <div class="report-agent-identity">
       <div class="report-agent-character">
       ${reportAgentPortraitHtml(item)}
       <span class="report-agent-state-mark" aria-hidden="true">${item.nodeStatus === "done" ? "✓" : item.nodeStatus === "failed" ? "!" : item.nodeStatus === "waiting" ? "?" : item.nodeStatus === "active" ? "◔" : "○"}</span>
-      <div class="report-agent-speech" role="status"><span class="report-speech-label"><i aria-hidden="true"></i>${item.nodeStatus === "skipped" ? "本次跳过" : reportMaLegendStatusText(item.nodeStatus)}</span><p>${escHtml(reportAgentConsoleSummary(item, state))}</p></div>
+      <div class="report-agent-speech" role="status"><span class="report-speech-label"><i aria-hidden="true"></i>${reportMaLegendStatusText(item.nodeStatus)}</span><p>${escHtml(reportAgentConsoleSummary(item, state))}</p></div>
       </div>
-      <div class="report-ma-name"><span class="report-agent-step">${step}</span>${escHtml(item.title)}</div>
+      <div class="report-ma-name"><span class="report-agent-step">${step}</span>${escHtml(item.title)}${loopBadge}</div>
       </div>
       ${reportAgentHoverHtml(item, state)}
     </article>`;
-    });
+  };
+
+  const parallelNodes = visibleNodes.filter((item) => parallelKeys.has(item.key));
+  const sequentialNodes = visibleNodes.filter((item) => !parallelKeys.has(item.key));
+  const parallelHtml = parallelNodes.map((item) => renderNodeCard(item, visibleNodes.indexOf(item))).join("");
+  const sequentialHtml = sequentialNodes.map((item) => renderNodeCard(item, visibleNodes.indexOf(item))).join("");
+  const loopStripHtml = loops.length
+    ? loops.map((item) => {
+      const shortLabel = item.kind === "evidence_supplement" ? "岗位补查" : item.kind === "review_revise" ? "补充修订" : (item.label || "回流");
+      return `<button type="button" class="report-loop-chip is-${escHtml(item.status || "done")}" data-loop-id="${escHtml(item.id || item.kind)}" data-loop-focus="${escHtml(item.to)}" title="${escHtml(item.detail || item.label || shortLabel)}"><i aria-hidden="true">↻</i><span>${escHtml(shortLabel)}</span><em>${Number(item.round || 1)}/${Number(item.max_rounds || 1)}</em></button>`;
+    }).join("")
+    : "";
+  const originText = visibleNodes.length
+    ? (running ? "调度运行中" : "调度中心")
+    : "等待启动";
 
   reportAgentConsoleState.nodes = nodes;
-  return `<div class="report-agent-console${reportAgentConsoleState.selected && !reportAgentConsoleState.collapsed ? " has-selection" : ""}"><button type="button" class="report-inspector-toggle" data-agent-toggle aria-controls="reportAgentInspector" aria-label="执行详情" ${reportAgentConsoleState.selected ? "" : "hidden"}></button><div class="report-console-stage"><div class="report-board-header"><div class="report-lane-heading"><span>一起探索</span><p>简历、岗位与招聘机会，可以同时分析。</p><span class="report-lane-chip">并行协作</span></div><div class="report-board-toolbar" role="toolbar" aria-label="白板视图"><button type="button" data-board-action="out" aria-label="缩小白板">−</button><output data-board-scale aria-label="当前缩放比例">100%</output><button type="button" data-board-action="in" aria-label="放大白板">+</button><button type="button" data-board-action="fit" class="report-board-fit">查看全部</button></div></div><div class="report-console-canvas" tabindex="0" role="region" aria-label="智能体白板，可用滚轮缩放，拖拽移动，按 0 查看全部"><div class="report-board-world"><div class="report-collaboration-board"><div class="report-agent-origin">任务启动 · 并行分析</div><svg class="report-agent-connections" aria-hidden="true"></svg><div class="report-parallel-team">${nodeHtml.slice(0, 3).join("")}</div><div class="report-sequential-team">${nodeHtml.slice(3).join("")}</div></div></div></div><p class="report-console-help">滚轮缩放 · 拖拽移动 · 点击角色查看详情 · 查看全部可还原视图</p></div><aside id="reportAgentInspector" class="report-agent-inspector" aria-label="Agent 执行详情" ${reportAgentConsoleState.selected && !reportAgentConsoleState.collapsed ? "" : "hidden"}></aside></div>`;
+  return `<div class="report-agent-console${reportAgentConsoleState.selected && !reportAgentConsoleState.collapsed ? " has-selection" : ""}"><button type="button" class="report-inspector-toggle" data-agent-toggle aria-controls="reportAgentInspector" aria-label="执行详情" ${reportAgentConsoleState.selected ? "" : "hidden"}></button><div class="report-console-stage"><div class="report-board-header"><div class="report-lane-heading"><span>动态协作白板</span><div class="report-loop-strip"${loops.length ? "" : " hidden"}>${loopStripHtml}</div></div><div class="report-board-toolbar" role="toolbar" aria-label="白板视图"><button type="button" data-board-action="out" aria-label="缩小白板">−</button><output data-board-scale aria-label="当前缩放比例">100%</output><button type="button" data-board-action="in" aria-label="放大白板">+</button><button type="button" data-board-action="fit" class="report-board-fit">查看全部</button></div></div><div class="report-console-canvas" tabindex="0" role="region" aria-label="智能体白板，可用滚轮缩放，拖拽移动，按 0 查看全部"><div class="report-board-world"><div class="report-collaboration-board${loops.length ? " has-loops" : ""}" data-loops="${escHtml(JSON.stringify(loops))}"><div class="report-agent-origin${running ? " is-running" : ""}"><i aria-hidden="true"></i>${escHtml(originText)}</div><svg class="report-agent-connections" aria-hidden="true"></svg><div class="report-agent-empty"${visibleNodes.length ? " hidden" : ""}><span>○</span><p>尚未启动任何智能体</p></div><div class="report-parallel-team" data-count="${parallelNodes.length}"${parallelNodes.length ? "" : " hidden"}>${parallelHtml}</div><div class="report-sequential-team" data-count="${sequentialNodes.length}"${sequentialNodes.length ? "" : " hidden"}>${sequentialHtml}</div></div></div></div></div><aside id="reportAgentInspector" class="report-agent-inspector" aria-label="Agent 执行详情" ${reportAgentConsoleState.selected && !reportAgentConsoleState.collapsed ? "" : "hidden"}></aside></div>`;
 }
 
-// Keep the board, inspector and hovered cards mounted between progress polls.
+// Keep the board, inspector and hovered cards mounted between progress polls; mount newly activated agents smoothly.
 function updateReportAgentMap(mapEl, profile, roles) {
   const previousScope = reportAgentConsoleState.scope;
   const html = renderReportAgentMap(profile, roles);
@@ -631,24 +717,89 @@ function updateReportAgentMap(mapEl, profile, roles) {
   }
   const template = document.createElement("template");
   template.innerHTML = html;
-  template.content.querySelectorAll("[data-agent-key]").forEach((next) => {
-    const current = mapEl.querySelector(`[data-agent-key="${next.dataset.agentKey}"]`);
-    if (!current) return;
-    const selected = next.dataset.agentKey === reportAgentConsoleState.selected;
-    const className = next.className + (selected ? " is-selected" : "");
-    if (current.className !== className) current.className = className;
-    current.classList.toggle("is-selected", selected);
-    current.setAttribute("aria-expanded", next.getAttribute("aria-expanded"));
-    // Preserve the portrait and speech container so animations and hover don't restart.
-    for (const selector of [".report-ma-portrait", ".report-agent-state-mark", ".report-speech-label", ".report-agent-speech p", ".report-agent-hover"]) {
-      const target = current.querySelector(selector), source = next.querySelector(selector);
-      if (target && source && target.innerHTML !== source.innerHTML) target.innerHTML = source.innerHTML;
+  const nextBoard = template.content.querySelector(".report-collaboration-board");
+  const curBoard = mapEl.querySelector(".report-collaboration-board");
+  let structureChanged = false;
+
+  if (curBoard && nextBoard) {
+    if (curBoard.classList.contains("has-loops") !== nextBoard.classList.contains("has-loops")) {
+      curBoard.classList.toggle("has-loops", nextBoard.classList.contains("has-loops"));
+      structureChanged = true;
     }
-  });
+    if (curBoard.getAttribute("data-loops") !== nextBoard.getAttribute("data-loops")) {
+      curBoard.setAttribute("data-loops", nextBoard.getAttribute("data-loops") || "[]");
+      structureChanged = true;
+    }
+    for (const sel of [".report-agent-origin", ".report-loop-strip"]) {
+      const target = mapEl.querySelector(sel), source = template.content.querySelector(sel);
+      if (target && source) {
+        if (target.className !== source.className) target.className = source.className;
+        if (target.hasAttribute("hidden") !== source.hasAttribute("hidden")) { target.toggleAttribute("hidden", source.hasAttribute("hidden")); structureChanged = true; }
+        if (target.innerHTML !== source.innerHTML) { target.innerHTML = source.innerHTML; structureChanged = true; }
+      }
+    }
+    const curEmpty = curBoard.querySelector(".report-agent-empty");
+    const nextEmpty = nextBoard.querySelector(".report-agent-empty");
+    if (curEmpty && nextEmpty && curEmpty.hasAttribute("hidden") !== nextEmpty.hasAttribute("hidden")) {
+      curEmpty.toggleAttribute("hidden", nextEmpty.hasAttribute("hidden"));
+      structureChanged = true;
+    }
+
+    for (const laneSel of [".report-parallel-team", ".report-sequential-team"]) {
+      const curLane = curBoard.querySelector(laneSel);
+      const nextLane = nextBoard.querySelector(laneSel);
+      if (!curLane || !nextLane) continue;
+      if (curLane.hasAttribute("hidden") !== nextLane.hasAttribute("hidden")) { curLane.toggleAttribute("hidden", nextLane.hasAttribute("hidden")); structureChanged = true; }
+      if (curLane.getAttribute("data-count") !== nextLane.getAttribute("data-count")) { curLane.setAttribute("data-count", nextLane.getAttribute("data-count") || "0"); structureChanged = true; }
+
+      const nextCards = Array.from(nextLane.querySelectorAll("[data-agent-key]"));
+      const nextKeys = new Set(nextCards.map((el) => el.getAttribute("data-agent-key")));
+      Array.from(curLane.querySelectorAll("[data-agent-key]")).forEach((existing) => {
+        if (!nextKeys.has(existing.getAttribute("data-agent-key"))) {
+          existing.remove();
+          structureChanged = true;
+        }
+      });
+
+      nextCards.forEach((nextCard, idx) => {
+        const key = nextCard.getAttribute("data-agent-key");
+        const current = curLane.querySelector(`[data-agent-key="${key}"]`);
+        const selected = key === reportAgentConsoleState.selected;
+        if (!current) {
+          const fresh = /** @type {HTMLElement} */ (nextCard.cloneNode(true));
+          fresh.classList.add("is-spawning");
+          if (selected) fresh.classList.add("is-selected");
+          const refNode = curLane.children[idx] || null;
+          curLane.insertBefore(fresh, refNode);
+          structureChanged = true;
+          return;
+        }
+        const className = nextCard.className + (selected ? " is-selected" : "");
+        if (current.className !== className) current.className = className;
+        current.classList.toggle("is-selected", selected);
+        current.setAttribute("aria-expanded", nextCard.getAttribute("aria-expanded") || "false");
+        for (const selector of [".report-ma-portrait", ".report-agent-state-mark", ".report-speech-label", ".report-agent-speech p", ".report-agent-hover", ".report-agent-step"]) {
+          const target = current.querySelector(selector), source = nextCard.querySelector(selector);
+          if (target && source && target.innerHTML !== source.innerHTML) target.innerHTML = source.innerHTML;
+        }
+        const curPill = current.querySelector(".report-agent-loop-pill");
+        const nextPill = nextCard.querySelector(".report-agent-loop-pill");
+        if (curPill && nextPill) {
+          if (curPill.hasAttribute("hidden") !== nextPill.hasAttribute("hidden")) curPill.toggleAttribute("hidden", nextPill.hasAttribute("hidden"));
+          if (curPill.className !== nextPill.className) curPill.className = nextPill.className;
+          if (curPill.innerHTML !== nextPill.innerHTML) curPill.innerHTML = nextPill.innerHTML;
+        }
+      });
+    }
+  }
+
   updateReportAgentInspectorLayout(mapEl);
+  if (structureChanged) {
+    requestAnimationFrame(() => { resizeReportAgentBoard(mapEl); drawReportAgentConnections(mapEl); });
+  }
 }
 
-// Draw only actual dependencies; the three analysis agents run in parallel.
+// Draw only active dependencies between spawned nodes plus dynamic curved loop arcs.
 function drawReportAgentConnections(mapEl) {
   const board = mapEl.querySelector(".report-collaboration-board");
   const svg = board?.querySelector(".report-agent-connections");
@@ -657,32 +808,41 @@ function drawReportAgentConnections(mapEl) {
   const scale = bounds.width / board.offsetWidth || 1;
   const width = board.offsetWidth, height = board.offsetHeight;
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-  const edges = [
-    ["resume_analysis", "career_decision"], ["job_analysis", "career_decision"],
-    ["recruitment_search", "career_decision"], ["career_decision", "review"],
-    ["review", "action_planning"], ["action_planning", "report_writer"]
-  ];
+
   const point = (key) => {
     const node = board.querySelector(`[data-agent-key="${key}"]`);
-    const rect = node.querySelector(".report-agent-character").getBoundingClientRect();
+    const charEl = node?.querySelector(".report-agent-character");
+    if (!node || !charEl) return null;
+    const rect = charEl.getBoundingClientRect();
     return { node, x: (rect.left - bounds.left) / scale, y: (rect.top - bounds.top) / scale, w: rect.width / scale, h: rect.height / scale };
   };
-  const stacked = Math.abs(point("resume_analysis").x - point("job_analysis").x) < 20;
+
+  const parallelVisible = ["resume_analysis", "job_analysis", "recruitment_search"].map((k) => ({ key: k, pt: point(k) })).filter((x) => x.pt);
+  const stacked = parallelVisible.length >= 2 && Math.abs(parallelVisible[0].pt.x - parallelVisible[1].pt.x) < 20;
   const origin = board.querySelector(".report-agent-origin");
-  const originRect = origin.getBoundingClientRect();
-  const originX = (originRect.left + originRect.width / 2 - bounds.left) / scale;
-  const originY = (originRect.bottom - bounds.top) / scale;
-  const branches = ["resume_analysis", "job_analysis", "recruitment_search"].map((key) => {
-    const b = point(key);
-    if (b.node.classList.contains("is-skipped")) return "";
-    const x = b.x + b.w / 2, y = b.y - 44;
+  const originRect = origin?.getBoundingClientRect();
+  const originX = originRect ? (originRect.left + originRect.width / 2 - bounds.left) / scale : width / 2;
+  const originY = originRect ? (originRect.bottom - bounds.top) / scale : 24;
+
+  const branches = parallelVisible.map(({ pt: b }) => {
+    const x = b.x + b.w / 2, y = b.y - 40;
     const path = stacked ? `M ${originX} ${originY} H 2 V ${b.y + b.h / 2} H ${b.x - 6}` : `M ${originX} ${originY} V ${originY + 14} H ${x} V ${y}`;
     const dispatched = b.node.classList.contains("is-active") || b.node.classList.contains("is-done");
     return `<path class="report-agent-link${dispatched ? " is-done" : ""}" d="${path}" />`;
   }).join("");
-  svg.innerHTML = branches + edges.map(([from, to]) => {
+
+  const hasReview = Boolean(point("review"));
+  const edges = [
+    ["resume_analysis", "career_decision"],
+    ["job_analysis", "career_decision"],
+    ["recruitment_search", "career_decision"],
+    ...(hasReview ? [["career_decision", "review"], ["review", "action_planning"]] : [["career_decision", "action_planning"]]),
+    ["action_planning", "report_writer"]
+  ];
+
+  const forwardPaths = edges.map(([from, to]) => {
     const a = point(from), b = point(to);
-    if (a.node.classList.contains("is-skipped") || b.node.classList.contains("is-skipped")) return "";
+    if (!a || !b) return "";
     const done = a.node.classList.contains("is-done") && (b.node.classList.contains("is-active") || b.node.classList.contains("is-done") || b.node.classList.contains("is-waiting"));
     let path;
     if (stacked && to === "career_decision") {
@@ -696,9 +856,74 @@ function drawReportAgentConnections(mapEl) {
       const midY = (startY + endY) / 2;
       path = `M ${startX} ${startY} V ${midY} H ${endX} V ${endY}`;
     }
-    const label = to === "career_decision" ? "分析结果 → 职业决策" : from === "review" ? "确认信息 → 决策复核 → 行动规划" : from === "action_planning" ? "行动计划 → 报告整理" : "职业决策 → 补充与确认";
-    return `<path class="report-agent-link${done ? " is-done" : ""}" d="${path}"><title>${label} · ${done ? "下游已开始接收" : "等待交付"}</title></path>`;
+    return `<path class="report-agent-link${done ? " is-done" : ""}" d="${path}" />`;
   }).join("");
+
+  let loops = [];
+  try { loops = JSON.parse(board.getAttribute("data-loops") || "[]"); } catch { loops = []; }
+  const loopDefs = loops.length
+    ? `<defs>
+        <marker id="reportLoopArrowActive" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#d97706"/></marker>
+        <marker id="reportLoopArrowDone" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#6366f1"/></marker>
+      </defs>`
+    : "";
+
+  const roundedOrthoPath = (pts, r = 12) => {
+    if (pts.length < 2) return "";
+    let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+      const d1 = Math.hypot(x1 - x0, y1 - y0), d2 = Math.hypot(x2 - x1, y2 - y1);
+      const rad = Math.min(r, d1 / 2, d2 / 2);
+      if (rad < 1) { d += ` L ${x1.toFixed(1)} ${y1.toFixed(1)}`; continue; }
+      const p1x = x1 - ((x1 - x0) / d1) * rad, p1y = y1 - ((y1 - y0) / d1) * rad;
+      const p2x = x1 + ((x2 - x1) / d2) * rad, p2y = y1 + ((y2 - y1) / d2) * rad;
+      d += ` L ${p1x.toFixed(1)} ${p1y.toFixed(1)} Q ${x1.toFixed(1)} ${y1.toFixed(1)} ${p2x.toFixed(1)} ${p2y.toFixed(1)}`;
+    }
+    const [lx, ly] = pts[pts.length - 1];
+    return d + ` L ${lx.toFixed(1)} ${ly.toFixed(1)}`;
+  };
+
+  const loopPaths = loops.map((loop, idx) => {
+    const a = point(loop.from), b = point(loop.to);
+    if (!a || !b) return "";
+    const isActive = loop.status === "active";
+    const marker = isActive ? "url(#reportLoopArrowActive)" : "url(#reportLoopArrowDone)";
+    const shortLabel = loop.kind === "evidence_supplement" ? "岗位补查" : loop.kind === "review_revise" ? "补充修订" : (loop.label || "回流");
+    const badgeText = `↻ ${shortLabel} ${Number(loop.round || 1)}/${Number(loop.max_rounds || 1)}`;
+    const badgeW = Math.max(76, badgeText.length * 9 + 18);
+    const badgeH = 22;
+    let pts, labelX, labelY;
+    if (Math.abs(a.y - b.y) < 20) {
+      // Same-row return loop (e.g. review -> career_decision): sleek rounded U-rail underneath.
+      const x1 = a.x + a.w / 2, y1 = a.y + a.h + 42;
+      const x2 = b.x + b.w / 2, y2 = b.y + b.h + 46;
+      const railY = Math.max(y1, y2) + 32 + idx * 14;
+      pts = [[x1, y1], [x1, railY], [x2, railY], [x2, y2]];
+      labelX = (x1 + x2) / 2;
+      labelY = railY;
+    } else {
+      // Cross-row return loop (e.g. career_decision -> job_analysis): route cleanly through the open left aisle of target node.
+      const x1 = a.x + 22, y1 = a.y - 12;
+      const aisleX = b.x - 18;
+      const targetY = b.y + b.h * 0.5;
+      const corridorY = (b.y + b.h + 44 + a.y - 26) / 2;
+      pts = [[x1, y1], [x1, corridorY], [aisleX, corridorY], [aisleX, targetY], [b.x - 6, targetY]];
+      labelX = Math.abs(x1 - aisleX) >= 88 ? (x1 + aisleX) / 2 : aisleX;
+      labelY = Math.abs(x1 - aisleX) >= 88 ? corridorY : (corridorY + targetY) / 2;
+    }
+    const d = roundedOrthoPath(pts, 12);
+    const loopId = escHtml(loop.id || loop.kind || String(idx));
+    return `<g class="report-loop-group is-${isActive ? "active" : "done"}" data-loop-id="${loopId}">
+      <path class="report-agent-loop-arc is-${isActive ? "active" : "done"}" d="${d}" marker-end="${marker}"><title>${escHtml(loop.detail || badgeText)}</title></path>
+      <g class="report-loop-badge is-${isActive ? "active" : "done"}" transform="translate(${labelX.toFixed(1)}, ${labelY.toFixed(1)})">
+        <rect x="${(-badgeW / 2).toFixed(1)}" y="${(-badgeH / 2).toFixed(1)}" width="${badgeW.toFixed(1)}" height="${badgeH}" rx="11" />
+        <text x="0" y="3.5" text-anchor="middle">${escHtml(badgeText)}</text>
+      </g>
+    </g>`;
+  }).join("");
+
+  svg.innerHTML = loopDefs + branches + forwardPaths + loopPaths;
 }
 
 function observeReportAgentMap(mapEl) {
@@ -731,9 +956,12 @@ function renderReportWorkspace(profile, roles) {
   const focusText = selected?.name ? `当前主线岗位：${selected.name}` : "当前还没有锁定主线岗位";
   const gapCount = Array.isArray(selected?.ability?.gaps) ? selected.ability.gaps.length : 0;
 
+  const failedNode = failed
+    ? REPORT_AGENT_FLOW.find((item) => state?.agent_activity?.[item.key]?.status === "failed" || item.key === state?.stage)
+    : null;
   if (statusTitle) {
     statusTitle.textContent = waiting ? "等待补充与确认" : failed
-      ? "多智能体流程启动失败"
+      ? "多智能体流程执行未完成"
       : running
         ? "多智能体正在协作"
         : status === "canceled"
@@ -742,7 +970,7 @@ function renderReportWorkspace(profile, roles) {
   }
   if (statusHint) {
     statusHint.textContent = waiting ? "下方已保存职业决策，请确认目标和时间后继续。" : failed
-      ? (state?.error_message || "请检查画像输入和模型配置后重试。")
+      ? `${failedNode ? `「${failedNode.title}」执行失败` : "部分节点执行失败"}，请点击下方红色角色查看完整原因，或从保存处重试。`
       : running
         ? (state?.stage_detail || "正在生成职业报告…")
         : status === "canceled"
@@ -815,6 +1043,7 @@ function mergeCareerReportStatusPayload(payload) {
     stage_detail: job.stage_detail || job.message || state.stage_detail || "",
     progress: Array.isArray(job.progress) && job.progress.length ? job.progress : (Array.isArray(state.progress) ? state.progress : []),
     agent_activity: job.agent_activity && Object.keys(job.agent_activity).length ? job.agent_activity : (state.agent_activity || {}),
+    harness_loops: Array.isArray(job.harness_loops) && job.harness_loops.length ? job.harness_loops : (Array.isArray(state.harness_loops) ? state.harness_loops : []),
     generated_at: state.generated_at || "",
     updated_at: new Date().toLocaleString("zh-CN", { hour12: false }),
     model: job.model || state.model || "",
@@ -1134,6 +1363,8 @@ async function startCareerReportGeneration() {
 }
 
 async function submitCareerReportWorkflow(payload) {
+  const prevState = getReportRuntimeState();
+  const isContinue = Boolean(payload?.continue_report_id);
   const result = await requestJson("/api/career-report/generate/start", { method: "POST", body: payload });
   reportGenerationError = "";
   window.ReportReview?.reset();
@@ -1141,41 +1372,98 @@ async function submitCareerReportWorkflow(payload) {
   reportWizardUiState.stage = 3;
   reportWizardUiState.started = true;
   reportWizardUiState.manual = false;
-  applyCareerReportRuntimeState({ status: "queued", job_id: result.job_id, report_id: result.report_id,
-    stage: "resume_analysis", stage_detail: "任务已提交，正在执行 Agent。", progress: [] });
+  const nextStage = result.stage || (isContinue && prevState?.stage ? prevState.stage : "resume_analysis");
+  const nextLabel = result.stage_label || (isContinue && prevState?.stage_label ? prevState.stage_label : "");
+  const nextDetail = result.stage_detail || "任务已提交，正在执行 Agent。";
+  const nextProgress = Array.isArray(result.progress) && result.progress.length
+    ? result.progress
+    : (isContinue && Array.isArray(prevState?.progress) ? prevState.progress : []);
+  const nextActivity = result.agent_activity && Object.keys(result.agent_activity).length
+    ? result.agent_activity
+    : (isContinue && prevState?.agent_activity ? { ...prevState.agent_activity } : {});
+  const nextLoops = Array.isArray(result.harness_loops)
+    ? result.harness_loops
+    : (isContinue && Array.isArray(prevState?.harness_loops) ? prevState.harness_loops : []);
+  applyCareerReportRuntimeState({
+    ...(isContinue && prevState ? prevState : {}),
+    status: "queued",
+    job_id: result.job_id,
+    report_id: result.report_id,
+    stage: nextStage,
+    stage_label: nextLabel,
+    stage_detail: nextDetail,
+    error_message: "",
+    progress: nextProgress,
+    agent_activity: nextActivity,
+    harness_loops: nextLoops,
+  });
   void pollCareerReportJob(result.job_id);
 }
 
 function renderReportWorkflowReview(state) {
   const container = document.getElementById("reportWorkflowReview");
-  if (!container) return;
+  const retryBtn = document.getElementById("reportWorkflowRetryBtn");
   const reportId = String(state?.report_id || "");
-  const visible = ["waiting_input", "failed"].includes(state?.status) && reportId;
-  container.classList.toggle("hidden", !visible);
-  if (!visible) { window.ReportReview?.close(); return; }
+  const isWaiting = state?.status === "waiting_input" && Boolean(reportId);
+  const isFailed = state?.status === "failed" && Boolean(reportId);
+  const needsFetch = isWaiting || isFailed;
+
+  if (retryBtn) {
+    const showInlineRetry = isFailed && Boolean(reportWorkflowSnapshot?.reportId === reportId && reportWorkflowSnapshot?.checkpoint_id && !reportWorkflowSnapshot?.review);
+    retryBtn.classList.toggle("hidden", !showInlineRetry);
+    if (showInlineRetry) retryBtn.textContent = reportWorkflowSnapshot.complete ? "重试报告整理" : "从保存处重试";
+  }
+  if (!needsFetch) {
+    if (container) container.classList.add("hidden");
+    window.ReportReview?.close();
+    return;
+  }
+  if (container) {
+    container.classList.toggle("hidden", !isWaiting);
+  }
   const active = reportWizardUiState.stage === 3 && !document.getElementById("report")?.classList.contains("hidden");
   if (reportWorkflowSnapshot?.reportId === reportId) {
-    window.ReportReview?.autoOpen(active && state.status === "waiting_input");
+    if (isWaiting) window.ReportReview?.autoOpen(active);
     return;
   }
   if (reportWorkflowLoading === reportId) return;
   reportWorkflowLoading = reportId;
   const epoch = accountRequestEpoch;
-  container.textContent = "正在读取已保存的分析结果…";
+  if (isWaiting && container) container.textContent = "正在读取已保存的分析结果…";
   requestJson(`/api/career-report/workflow/${encodeURIComponent(reportId)}`).then((snapshot) => {
     if (epoch !== accountRequestEpoch || getCareerReportStateSafe()?.report_id !== reportId) return;
     reportWorkflowSnapshot = { ...snapshot, reportId };
+    reportAgentConsoleState.snapshot = snapshot;
     const review = snapshot.review;
     if (!review) {
-      container.innerHTML = `<p>执行进度已保存，可重试失败步骤。</p><button type="button" class="report-launch-primary" onclick="continueCareerReportWorkflow()">${snapshot.complete ? "重试报告整理" : "从保存处重试"}</button>`;
+      if (container) container.classList.add("hidden");
+      if (retryBtn && snapshot.checkpoint_id) {
+        retryBtn.textContent = snapshot.complete ? "重试报告整理" : "从保存处重试";
+        retryBtn.classList.remove("hidden");
+      }
+      const mapEl = document.getElementById("reportAgentMap");
+      if (mapEl) {
+        if (!reportAgentConsoleState.selected) {
+          const failedItem = reportAgentConsoleState.nodes.find((n) => n.nodeStatus === "failed");
+          if (failedItem) {
+            reportAgentConsoleState.selected = failedItem.key;
+            reportAgentConsoleState.collapsed = false;
+          }
+        }
+        renderReportAgentInspector(mapEl);
+      }
       return;
     }
-    window.ReportReview.mount(container, reportWorkflowSnapshot, {
-      onSubmit: continueCareerReportWorkflow,
-      active: reportWizardUiState.stage === 3 && !document.getElementById("report")?.classList.contains("hidden") && getCareerReportStateSafe()?.status === "waiting_input"
-    });
+    if (retryBtn) retryBtn.classList.add("hidden");
+    if (container) {
+      container.classList.remove("hidden");
+      window.ReportReview.mount(container, reportWorkflowSnapshot, {
+        onSubmit: continueCareerReportWorkflow,
+        active: reportWizardUiState.stage === 3 && !document.getElementById("report")?.classList.contains("hidden") && getCareerReportStateSafe()?.status === "waiting_input"
+      });
+    }
   }).catch((error) => {
-    if (epoch === accountRequestEpoch) container.textContent = error.message || "读取失败，请刷新页面重试。";
+    if (epoch === accountRequestEpoch && isWaiting && container) container.textContent = error.message || "读取失败，请刷新页面重试。";
   }).finally(() => { if (epoch === accountRequestEpoch) reportWorkflowLoading = ""; });
 }
 
@@ -1183,8 +1471,12 @@ async function continueCareerReportWorkflow(response = {}) {
   const snapshot = reportWorkflowSnapshot;
   if (!snapshot) return false;
   const container = document.getElementById("reportWorkflowReview");
+  const retryBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("reportWorkflowRetryBtn"));
   const epoch = accountRequestEpoch;
-  const buttons = container.querySelectorAll("button");
+  const buttons = [
+    ...(container ? Array.from(container.querySelectorAll("button")) : []),
+    ...(retryBtn ? [retryBtn] : [])
+  ];
   buttons.forEach((button) => { button.disabled = true; });
   try {
     await submitCareerReportWorkflow({ continue_report_id: snapshot.reportId, checkpoint_id: snapshot.checkpoint_id, response });

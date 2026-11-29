@@ -152,11 +152,14 @@
                         <span class="report-workflow-sub">多智能体协作流</span>
                     </div>
                 </div>
-                <div class="report-workflow-legend">
-                    <span><span class="legend-dot completed"></span>已完成</span>
-                    <span><span class="legend-dot active"></span>处理中</span>
-                    <span><span class="legend-dot failed"></span>错误</span>
-                    <span><span class="legend-dot pending"></span>待启动</span>
+                <div class="report-workflow-header-right">
+                    <button type="button" id="reportWorkflowRetryBtn" class="report-workflow-retry-btn hidden" onclick="continueCareerReportWorkflow()">从保存处重试</button>
+                    <div class="report-workflow-legend">
+                        <span><span class="legend-dot completed"></span>已完成</span>
+                        <span><span class="legend-dot active"></span>处理中</span>
+                        <span><span class="legend-dot failed"></span>错误</span>
+                        <span><span class="legend-dot pending"></span>待启动</span>
+                    </div>
                 </div>
             </div>
             <div id="reportAgentMap" class="report-agent-map"></div>

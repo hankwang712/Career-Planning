@@ -109,7 +109,7 @@ for (const file of walk(staticDir, [".js"])) {
 {
   const partial = fs.readFileSync(path.join(templatesDir, "partials", "app_scripts.html"), "utf8");
   const listed = [...partial.matchAll(/"(app-[a-z-]+)"/g)].map((match) => `${match[1]}.js`);
-  const onDisk = fs.readdirSync(staticDir).filter((name) => /^app-[a-z-]+\.js$/.test(name) && name !== "app-cursor.js");
+  const onDisk = fs.readdirSync(staticDir).filter((name) => /^app-[a-z-]+\.js$/.test(name));
   for (const name of listed) if (!onDisk.includes(name)) problems.push(`partials/app_scripts.html: 列出的脚本不存在：${name}`);
   for (const name of onDisk) if (!listed.includes(name)) problems.push(`static/${name}: 没有列入 partials/app_scripts.html，页面不会加载它`);
   if (listed[0] !== "app-state.js") problems.push("partials/app_scripts.html: app-state 必须第一个加载");

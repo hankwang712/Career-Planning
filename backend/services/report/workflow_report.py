@@ -32,11 +32,12 @@ def build_report_bundle(username, report_id, profile, state, model_name):
     start = date.fromisoformat(constraints.get("start_date") or generated_at[:10])
     phases, checkpoints, _ = build_development_path(plan, checks, start)
     actions = []
+    action_buckets = {"short_term": [], "mid_term": [], "long_term": []}
     for task in plan.get("tasks", []):
         due = min(start + timedelta(days=task["week"] * 7 - 1), date.fromisoformat(constraints["deadline"]))
         requirement = checks.get(task["check_id"], {}).get("requirement", task["check_id"])
         horizon = task_horizon(start, due)
-        phases[HORIZONS[horizon][2]].append({
+        action_buckets[HORIZONS[horizon][2]].append({
             **task, "id": task["task_id"], "phase": f"{HORIZONS[horizon][0]} · 第{task['week']}周",
             "phase_key": horizon, "title": task["title"], "objective": task["deliverable"],
             "focus_points": [], "signals": [task["acceptance_criteria"]], "requirement": requirement,
@@ -44,6 +45,9 @@ def build_report_bundle(username, report_id, profile, state, model_name):
         })
         actions.append({"id": task["task_id"], "title": task["title"], "deliverable": task["deliverable"],
                         "acceptance_criteria": task["acceptance_criteria"], "deadline": due.isoformat()})
+    for bucket, bucket_actions in action_buckets.items():
+        if bucket_actions:
+            phases[bucket] = bucket_actions + phases[bucket]
     sections, order = build_reader_sections(state, profile, presentation, selected, assessment, checks, start)
     validate_rendered_tasks(sections.get("gap_action_plan", {}).get("markdown", ""), plan.get("tasks", []), start, constraints["deadline"])
     title = selected["title"]

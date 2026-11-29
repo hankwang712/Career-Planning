@@ -23,6 +23,7 @@ from flask import Flask
 
 from services import appctx
 from services import auth as _auth
+from services import console_log as _console_log
 from services import db as _app_db
 from services import llm_env
 from services import personality
@@ -62,6 +63,7 @@ mimetypes.add_type("text/css", ".css")
 mimetypes.add_type("application/json", ".json")
 
 logger = logging.getLogger(__name__)
+_console_log.silence_noisy_loggers()
 
 app = Flask(
     __name__,
@@ -69,6 +71,7 @@ app = Flask(
     static_folder=str(STATIC_DIR),
 )
 app.config["TEMPLATES_AUTO_RELOAD"] = True
+app.url_map.strict_slashes = False
 appctx.bind(app)
 webshell.configure_app(app)
 
@@ -198,7 +201,9 @@ class _CleanAccessLogMiddleware:
         if scope.get("type") != "http":
             return await self.inner(scope, receive, send)
         method = scope.get("method", "GET")
-        path = scope.get("path", "")
+        path = scope.get("path", "") or "/"
+        if not scope.get("path"):
+            scope = {**scope, "path": "/"}
         t0 = time.perf_counter()
         status = 500
 

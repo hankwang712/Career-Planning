@@ -1,7 +1,10 @@
 from datetime import datetime, timedelta
+import json
+import math
 import re
 from zoneinfo import ZoneInfo
 
+from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
 from pydantic import model_validator
 
@@ -19,7 +22,7 @@ def verify_action_plan(plan: ActionPlan, prepared: dict) -> list[str]:
     weeks = {item["week"]: item for item in prepared["weeks"]}
     factual_text = "\n".join(source["content"] for source in prepared.get("sources", [])
                              if source["kind"] in {"resume", "additional_evidence"})
-    tasks, hours = {}, {}
+    tasks, hours, week_tasks = {}, {}, {}
     errors = verify_candidate_boundaries(plan.model_dump(mode="json"), factual_text)
     blocked_job = prepared["target"]["target_type"] == "job" and any(
         check["kind"] == "hard_condition" and check["importance"] == "required"
@@ -56,9 +59,17 @@ def verify_action_plan(plan: ActionPlan, prepared: dict) -> list[str]:
             errors.append(f"任务 {task.task_id} 的依赖重复")
         tasks[task.task_id] = task
         hours[task.week] = hours.get(task.week, 0) + task.hours
+        week_tasks.setdefault(task.week, []).append(f"{task.task_id}({task.hours:g}h)")
     for week, total in hours.items():
         if week in weeks and total > weeks[week]["hours_capacity"] + 1e-6:
-            errors.append(f"第 {week} 周工时超出可用时间")
+            capacity = math.floor(weeks[week]["hours_capacity"] * 100 + 1e-9) / 100
+            days = weeks[week]["days"]
+            breakdown = " + ".join(week_tasks.get(week, []))
+            errors.append(
+                f"第 {week} 周工时超出可用时间：当前任务合计 {total:g} 小时（{breakdown}），"
+                f"上限 {capacity:g} 小时（每周 {prepared['constraints']['weekly_hours']:g} 小时 × {days}/7）；"
+                "请减少该周任务工时、调整到有余量的周期，或将超量任务移入 deferred_actions"
+            )
     exploration = prepared.get("assessment", {}).get("exploration") or {}
     exploration_ids = {step["check_id"] for step in exploration.get("steps", [])}
     if exploration_ids and not any(task.check_id in exploration_ids and task.kind in {"practice", "document"} for task in plan.tasks):
@@ -68,10 +79,11 @@ def verify_action_plan(plan: ActionPlan, prepared: dict) -> list[str]:
         if task.check_id in exploration_ids and task.kind in {"practice", "document"} and check.get("status") in {"evidence_missing", "unknown", "partial"}:
             text = "\n".join((task.title, task.deliverable, task.acceptance_criteria))
             if not re.search(r"已有|现有|做过|若有|如果有", text) or not re.search(r"没有|未做|缺少|尚未|否则", text):
-                errors.append("能力尚未确认的探索任务必须同时给出已有成果时的处理和没有成果时的最小验证路径，不等待补充信息才继续")
+                errors.append(f"任务 {task.task_id} 属于能力尚未确认的探索任务，必须同时给出已有成果时的处理和没有成果时的最小验证路径，不等待补充信息才继续")
     budget = prepared["constraints"]["budget"]
-    if budget is not None and sum(task.cost for task in plan.tasks) > budget + 1e-6:
-        errors.append("任务支出超出本阶段预算")
+    total_cost = sum(task.cost for task in plan.tasks)
+    if budget is not None and total_cost > budget + 1e-6:
+        errors.append(f"任务支出超出本阶段预算：当前合计 {total_cost:g} 元，上限 {budget:g} 元")
 
     reduced = plan.reduced_plan
     keep = set(reduced.keep_task_ids)
@@ -79,18 +91,21 @@ def verify_action_plan(plan: ActionPlan, prepared: dict) -> list[str]:
         errors.append("缩减方案必须保留非空、无重复的有效任务子集")
     if reduced.weekly_hours >= prepared["constraints"]["weekly_hours"]:
         errors.append("缩减方案每周工时必须小于原可用时间")
-    reduced_hours = {}
-    for task_id in keep & tasks.keys():
-        task = tasks[task_id]
+    reduced_hours, reduced_week_tasks = {}, {}
+    for task in plan.tasks:
+        if task.task_id not in keep:
+            continue
         if not set(task.depends_on) <= keep:
-            errors.append(f"缩减方案遗漏了任务 {task_id} 的前置依赖")
+            errors.append(f"缩减方案遗漏了任务 {task.task_id} 的前置依赖")
         reduced_hours[task.week] = reduced_hours.get(task.week, 0) + task.hours
+        reduced_week_tasks.setdefault(task.week, []).append(f"{task.task_id}({task.hours:g}h)")
     for week, total in reduced_hours.items():
         if week in weeks and total > reduced.weekly_hours * weeks[week]["days"] / 7 + 1e-6:
-            capacity = reduced.weekly_hours * weeks[week]["days"] / 7
-            errors.append(f"缩减方案第 {week} 周工时超出可用时间：保留任务合计 {total:g} 小时，"
+            capacity = math.floor((reduced.weekly_hours * weeks[week]["days"] / 7) * 100 + 1e-9) / 100
+            breakdown = " + ".join(reduced_week_tasks.get(week, []))
+            errors.append(f"缩减方案第 {week} 周工时超出可用时间：保留任务合计 {total:g} 小时（{breakdown}），"
                           f"上限 {capacity:g} 小时（每周 {reduced.weekly_hours:g} 小时 × {weeks[week]['days']}/7）；"
-                          "请删减 keep_task_ids 并保留依赖，或在小于原每周时间的范围内调整 weekly_hours")
+                          "请从 keep_task_ids 中移除该周部分任务并保留依赖，或在小于原每周时间的范围内调高 weekly_hours")
     if plan.development_roadmap:
         if [item.horizon for item in plan.development_roadmap] != ["short", "mid", "long"]:
             errors.append("成长路线必须按 short、mid、long 顺序各提供一个阶段")
@@ -98,13 +113,13 @@ def verify_action_plan(plan: ActionPlan, prepared: dict) -> list[str]:
             for action in milestone.actions:
                 check = checks.get(action.check_id)
                 if check is None:
-                    errors.append("成长路线引用了无效 check_id")
+                    errors.append(f"成长路线 {milestone.horizon} 阶段引用了无效 check_id：{action.check_id}")
                 elif check["kind"] == "hard_condition" and action.kind == "practice":
-                    errors.append("成长路线不能用能力练习解决硬条件")
+                    errors.append(f"成长路线 {milestone.horizon} 阶段不能用能力练习解决硬条件（{action.title}）")
                 if blocked_job and action.kind in {"practice", "apply"}:
-                    errors.append("具体岗位存在硬条件冲突，成长路线应先核实或重新选择目标")
+                    errors.append(f"具体岗位存在硬条件冲突，成长路线 {milestone.horizon} 阶段应先核实或重新选择目标（{action.title}）")
                 if action.kind == "apply" and prepared["assessment"]["decision"] != "recommended":
-                    errors.append("当前决策不支持成长路线中的投递任务")
+                    errors.append(f"当前决策不支持成长路线 {milestone.horizon} 阶段中的投递任务（{action.title}）")
     return list(dict.fromkeys(errors))
 
 
@@ -156,7 +171,67 @@ class ActionPlanningAgent(BaseAgent):
             "input_limitations": list(dict.fromkeys(
                 upstream["input_limitations"] + decision["limitations"]
             )),
+            "_resume_digest": upstream.get("_resume_digest") or {},
         }
+
+    def make_inputs(self, prepared: dict):
+        """Send compact verbatim resume & requirement excerpts to ActionPlanning LLM while keeping full sources for local verification."""
+        digest = prepared.get("_resume_digest") or {}
+        prompt_payload = {key: value for key, value in prepared.items() if not key.startswith("_")}
+
+        compact_sources = []
+        for source in prompt_payload.get("sources", []):
+            kind = source.get("kind")
+            if kind == "resume" and digest.get("mode") == "evidence_digest":
+                compact_sources.append({
+                    "source_id": source.get("source_id"),
+                    "kind": kind,
+                    "content": digest["content"],
+                })
+            elif kind == "job":
+                # Keep only requirement-bearing job sources without duplicated requirement_evidence/metadata bloat.
+                if not source.get("usable_for_requirements", True):
+                    continue
+                compact_sources.append({
+                    "source_id": source.get("source_id"),
+                    "kind": kind,
+                    "target_id": source.get("target_id"),
+                    "content": source.get("content", ""),
+                })
+            else:
+                compact_sources.append(source)
+        prompt_payload["sources"] = compact_sources
+
+        target = prompt_payload.get("target")
+        if isinstance(target, dict):
+            job_analysis = target.get("job_analysis") if isinstance(target.get("job_analysis"), dict) else {}
+            prompt_payload["target"] = {
+                "target_id": target.get("target_id"),
+                "title": target.get("title"),
+                "target_type": target.get("target_type"),
+                "summary": job_analysis.get("summary", ""),
+                "limitations": job_analysis.get("limitations", []),
+            }
+
+        recruitment = prompt_payload.get("recruitment_context")
+        if isinstance(recruitment, dict) and isinstance(recruitment.get("findings"), list):
+            prompt_payload["recruitment_context"] = {
+                **recruitment,
+                "findings": [
+                    {
+                        "reference": item.get("reference"),
+                        "title": item.get("title"),
+                        "match_status": item.get("match_status"),
+                        "evidence_kind": item.get("evidence_kind"),
+                        "published_at": item.get("published_at"),
+                        "unverified_conditions": item.get("unverified_conditions", []),
+                    }
+                    for item in recruitment.get("findings", [])
+                    if isinstance(item, dict)
+                ],
+            }
+
+        return {"messages": [HumanMessage(content=json.dumps(prompt_payload, ensure_ascii=False))]}
 
     def get_output_schema(self, prepared: dict):
         class FeasibleActionPlan(ActionPlan):

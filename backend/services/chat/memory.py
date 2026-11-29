@@ -290,12 +290,28 @@ class MemoryManager:
         runtime = self.runtime(selection)
         client = self.client_factory(runtime)
         try:
+            t0 = time.perf_counter()
             response = client.chat.completions.create(model=runtime[2], response_format=output_format,
                 messages=[{"role": "system", "content": prompt}, {"role": "user", "content": content}], max_tokens=max_tokens)
             choice = response.choices[0]
-            used = getattr(getattr(response, "usage", None), "total_tokens", None)
-            self.store.add_usage(owner, used if type(used) is int else
-                                 estimate_tokens(prompt) + estimate_tokens(content) + estimate_tokens(str(choice.message.content or "")))
+            usage = getattr(response, "usage", None)
+            used = getattr(usage, "total_tokens", None)
+            est_prompt = estimate_tokens(prompt) + estimate_tokens(content)
+            est_comp = estimate_tokens(str(choice.message.content or ""))
+            self.store.add_usage(owner, used if type(used) is int else est_prompt + est_comp)
+            try:
+                from .. import llm_audit
+                llm_audit.record_usage(
+                    runtime[2],
+                    prompt_tokens=getattr(usage, "prompt_tokens", 0) if usage else est_prompt,
+                    completion_tokens=getattr(usage, "completion_tokens", 0) if usage else est_comp,
+                    total_tokens=used if type(used) is int else est_prompt + est_comp,
+                    latency_ms=(time.perf_counter() - t0) * 1000.0,
+                    ok=True,
+                    feature="chat_memory",
+                )
+            except Exception:
+                pass
             if getattr(choice, "finish_reason", None) in {"length", "content_filter"} or getattr(choice.message, "refusal", None):
                 raise ValueError("Incomplete or refused memory output")
             return output_model.model_validate(json.loads(choice.message.content)).model_dump()

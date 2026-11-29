@@ -36,6 +36,8 @@ const { loadTopLevel } = require("./app-source.cjs");
       window.testConsole = async () => {
         const map = document.getElementById('reportAgentMap');
         updateReportAgentMap(map, {}, []);
+        bindReportAgentBoard(map);
+        fitReportAgentBoard(map);
         reportAgentConsoleState.selected = 'job_analysis';
         reportAgentConsoleState.snapshot = { results: {} };
         renderReportAgentInspector(map);
@@ -64,6 +66,20 @@ const { loadTopLevel } = require("./app-source.cjs");
         updateReportAgentMap(map, {}, []);
         renderReportAgentInspector(map);
         const updated = card.classList.contains('is-done') && panel.textContent.includes('已完成');
+        // Progressive spawn: unstarted agents stay hidden until activated; loops render dynamically.
+        const hiddenBeforeSpawn = !map.querySelector('[data-agent-key="career_decision"]');
+        state.agent_activity.career_decision = { status: 'active', message: 'Evaluating fit' };
+        state.harness_loops = [{ id: 'evidence_supplement', kind: 'evidence_supplement', from: 'career_decision', to: 'job_analysis', label: '证据补查循环', round: 1, max_rounds: 2, status: 'active', detail: '补查岗位要求' }];
+        updateReportAgentMap(map, {}, []);
+        drawReportAgentConnections(map);
+        const spawnedWithLoop = Boolean(map.querySelector('[data-agent-key="career_decision"]'))
+          && Boolean(map.querySelector('.report-loop-chip.is-active'))
+          && Boolean(map.querySelector('.report-agent-loop-arc.is-active'));
+        // Wheel over whiteboard must zoom canvas only and cancel default page scroll.
+        const scaleBefore = reportAgentCamera.scale;
+        const wheelEv = new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true, clientX: 200, clientY: 200 });
+        canvas.dispatchEvent(wheelEv);
+        const wheelContained = wheelEv.defaultPrevented && reportAgentCamera.scale > scaleBefore;
         reportAgentConsoleState.tab = 'output';
         renderReportAgentInspector(map);
         const switched = panel.querySelector('[data-agent-tab="output"]').getAttribute('aria-selected') === 'true';
@@ -73,11 +89,11 @@ const { loadTopLevel } = require("./app-source.cjs");
         state.report_id = 'new-report';
         updateReportAgentMap(map, {}, []);
         const reset = reportAgentConsoleState.selected === '' && panel !== map.querySelector('.report-agent-inspector');
-        return { stable, updated, switched, collapsed, reset };
+        return { stable, updated, hiddenBeforeSpawn, spawnedWithLoop, wheelContained, switched, collapsed, reset };
       };
     ` });
     const result = await page.evaluate(() => window.testConsole());
-    assert.deepEqual(result, { stable: true, updated: true, switched: true, collapsed: true, reset: true });
+    assert.deepEqual(result, { stable: true, updated: true, hiddenBeforeSpawn: true, spawnedWithLoop: true, wheelContained: true, switched: true, collapsed: true, reset: true });
     console.log("PASS: repeated polls retain panel, canvas, card, focus and height; status, tabs, collapse and new reports still update.");
   } finally {
     await browser.close();

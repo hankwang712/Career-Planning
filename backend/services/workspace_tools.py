@@ -188,10 +188,18 @@ def logs():
     return jsonify(entries=entries)
 
 
-@blueprint.get("/api/system-settings/llm-usage")
+@blueprint.get("/token-usage")
+def token_usage_page():
+    return render_template("token_usage.html")
+
+
+@blueprint.route("/api/system-settings/llm-usage", methods=["GET", "DELETE"])
 def llm_usage():
     from . import llm_audit
-    days = request.args.get("days", 7, type=int) or 7
+    if request.method == "DELETE":
+        llm_audit.clear_usage()
+        return jsonify(ok=True, **llm_audit.usage_summary(days=14))
+    days = request.args.get("days", 14, type=int) or 14
     return jsonify(llm_audit.usage_summary(days=max(1, min(90, days))))
 
 

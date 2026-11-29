@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.legacy.json --noEmit",
     "test:unit": "node tests/report-agent-result.cjs && node tests/resume-evidence-scores.cjs",
     "preview": "vite preview",
-    "test:browser": "node tests/app-cursor.cjs && node tests/report-agent-console.cjs"
+    "test:browser": "node tests/report-agent-console.cjs"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",

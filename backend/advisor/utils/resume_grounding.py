@@ -28,9 +28,25 @@ def normalized(value):
     value = re.sub(r"([A-Za-z])([⁰¹²³⁴⁵⁶⁷⁸⁹]+)", lambda match: match[1] + "^" + unicodedata.normalize("NFKC", match[2]), str(value or ""))
     value = unicodedata.normalize("NFKC", str(value or ""))
     value = re.sub(r"\\(?:mathrm|text|operatorname)\{([^{}]+)\}", r"\1", value)
-    value = value.replace(r"\sim", "~").replace("∼", "~")
+    value = value.replace(r"\sim", "~").replace("∼", "~").replace("～", "~")
+    # Unify typographic dashes and quotes so copying '2025.05-2025.11' or '共享-私有' matches '–'/'—' in resumes.
+    value = re.sub(r"[‐‑‒–—―−]", "-", value)
+    value = value.replace("“", '"').replace("”", '"').replace("‘", "'").replace("’", "'")
     value = re.sub(r"\\[()\[\]]|\\(?=[%_#&{}$])", "", value)
+    # Strip inline Markdown emphasis/code markers so quoting **bold** resume bullets matches verbatim.
+    value = re.sub(r"\*\*|__|~~|`", "", value)
     return re.sub(r"\s+", "", value)
+
+
+_TERM_ALIASES = {
+    "ai": ("人工智能",),
+    "agent": ("智能体",),
+    "multi-agent": ("多智能体",),
+    "llm": ("大模型", "大语言模型"),
+    "nlp": ("自然语言处理",),
+    "cv": ("计算机视觉",),
+    "rag": ("检索增强",),
+}
 
 
 def extractive(value):
@@ -126,11 +142,13 @@ def verify_resume_grounding(data, prepared):
     def evidence(rows):
         for row in rows:
             quote = row.get("quote", "")
+            source_name = row.get("source")
+            source_text = materials.get(source_name, "")
             if row.get("status") == "missing":
-                if quote and normalized(quote) not in normalized(materials.get(row.get("source"), "")):
-                    errors.append("missing 的定位上下文如非空也必须是真实原文，不能用问题假设作为事实")
-            elif not quote or normalized(quote) not in normalized(materials.get(row.get("source"), "")):
-                errors.append("维度和问题的 clear/weak 证据必须摘录对应材料的连续原文")
+                if quote and normalized(quote) not in normalized(source_text):
+                    errors.append(f"missing 的定位上下文如非空也必须是 {source_name} 原文（错误引文：{quote[:50]!r}），不能用问题假设作为事实")
+            elif not quote or normalized(quote) not in normalized(source_text):
+                errors.append(f"维度和问题的 clear/weak 证据必须摘录 {source_name} 的连续原文（错误引文：{quote[:50]!r}）；请直接逐字复制原文片段，不要省略或改写")
 
     def issue(item):
         evidence(item.get("evidence", []))
@@ -177,8 +195,14 @@ def verify_resume_grounding(data, prepared):
                 errors.append(f"画像{fact.get('field')}的引文不含所声称的{term}成果；拆为各有直接引文的画像项或删去未由本条引文支持的主张")
         # Claims from several real projects still need evidence attached to this fact.
         tokens = re.findall(r"[A-Za-z][A-Za-z0-9.+/#-]+", fact.get("value", ""))
-        unsupported = [token for token in tokens if token.casefold() not in {"gpa", "sci", "cet"}
-                       and normalized(token).casefold() not in quote]
+        unsupported = []
+        for token in tokens:
+            key = normalized(token).casefold()
+            if key in {"gpa", "sci", "cet", "ai"}:
+                continue
+            if key in quote or any(alias in quote for alias in _TERM_ALIASES.get(key, ())):
+                continue
+            unsupported.append(token)
         if unsupported:
             errors.append(f"画像 {fact.get('field')} 的quote未覆盖技术主张{','.join(unsupported)}；拆成分别有对应引文的画像项，不能把不同经历主张挂在一条课程/成绩引文上")
         if fact.get("field") == "education":

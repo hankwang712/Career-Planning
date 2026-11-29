@@ -55,8 +55,23 @@ class ChatService:
         client = self.client_factory(runtime)
         try:
             text = text[:16000]
+            t0 = time.perf_counter()
             response = client.chat.completions.create(model=runtime[2], response_format={"type": "json_object"},
                 messages=[{"role": "system", "content": PROFILE_PROMPT}, {"role": "user", "content": text}], max_tokens=5000)
+            try:
+                from .. import llm_audit
+                usage = getattr(response, "usage", None)
+                llm_audit.record_usage(
+                    runtime[2],
+                    prompt_tokens=getattr(usage, "prompt_tokens", 0) if usage else estimate_tokens(PROFILE_PROMPT) + estimate_tokens(text),
+                    completion_tokens=getattr(usage, "completion_tokens", 0) if usage else estimate_tokens(str(response.choices[0].message.content or "")),
+                    total_tokens=getattr(usage, "total_tokens", 0) if usage else 0,
+                    latency_ms=(time.perf_counter() - t0) * 1000.0,
+                    ok=True,
+                    feature="chat_resume_extract",
+                )
+            except Exception:
+                pass
             return validate_facts(json.loads(response.choices[0].message.content), text)
         finally:
             client.close()
@@ -227,8 +242,22 @@ class ChatService:
                 raise ValueError("Empty model response")
             self.store.finish_turn(owner, session_id, request_id, token, answer)
             completed = True
-            self.store.add_usage(owner, estimate_tokens(answer) + sum(
-                estimate_tokens(item["content"]) for item in messages if isinstance(item["content"], str)))
+            prompt_est = sum(estimate_tokens(item["content"]) for item in messages if isinstance(item["content"], str))
+            comp_est = estimate_tokens(answer)
+            self.store.add_usage(owner, comp_est + prompt_est)
+            try:
+                from .. import llm_audit
+                llm_audit.record_usage(
+                    runtime[2],
+                    prompt_tokens=prompt_est,
+                    completion_tokens=comp_est,
+                    total_tokens=prompt_est + comp_est,
+                    latency_ms=(time.perf_counter() - model_started) * 1000.0,
+                    ok=True,
+                    feature="career_chat",
+                )
+            except Exception:
+                pass
             trace["timings"]["total_ms"] = round((time.perf_counter() - started) * 1000)
             self.store.save_context_trace(owner, session_id, request_id, {**trace, "status": "complete"}, epoch=epoch)
             self.memory.queue(owner, session_id)

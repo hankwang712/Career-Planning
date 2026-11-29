@@ -273,9 +273,11 @@
     }
   }
 
-  async function loadTracker() {
-    const direct = typeof window.getCareerReportTracker === "function" ? window.getCareerReportTracker() : null;
-    if (direct && typeof direct === "object") return direct;
+  async function loadTracker(force = false) {
+    if (!force) {
+      const direct = typeof window.getCareerReportTracker === "function" ? window.getCareerReportTracker() : null;
+      if (direct && typeof direct === "object") return direct;
+    }
     if (typeof window.fetchScopedUserState !== "function") return null;
     try {
       const payload = await window.fetchScopedUserState("career_report", true);
@@ -322,7 +324,7 @@
       ].filter(Boolean).join("\n");
 
       if (actualAction) tasks.push({ id: item.id, title: item.title, note: taskNote(item),
-        deadline: item.deadline, tag: "行动", xp: 20, done: item.status === "done" });
+        deadline: item.deadline, tag: item.week ? `第${item.week}周` : "近期行动", xp: 20, done: item.status === "done" });
 
       // 1. Phase objective as an overview task
       if (summary && !actualAction && !item.is_roadmap && !(tasksByPhase[String(item?.id || "")] || []).length) {
@@ -341,7 +343,7 @@
         tasks.push({
           id: String(task.id || ""),
           title: String(task.title || task.objective || "").trim(),
-          tag: "实践",
+          tag: item.is_roadmap ? "阶段路线" : "实践",
           note: taskNote(task),
           deadline: task.deadline || "",
           xp: 20,
@@ -792,7 +794,7 @@
     if (!force && runtime.store) return runtime.store;
     runtime.loading = true;
     try {
-      runtime.tracker = await loadTracker();
+      runtime.tracker = await loadTracker(force);
       const scoped = await readScopedStore();
       const base = scoped ? normalizeStore(scoped) : legacyStore();
       runtime.store = mergeTrackerPlans(base, runtime.tracker);

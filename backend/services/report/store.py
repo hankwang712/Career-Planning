@@ -764,6 +764,7 @@ def _public_career_report_state(raw_state):
             "error_message": str(raw_state.get("error_message") or ""),
             "progress": raw_state.get("progress") if isinstance(raw_state.get("progress"), list) else [],
             "agent_activity": raw_state.get("agent_activity") if isinstance(raw_state.get("agent_activity"), dict) else {},
+            "harness_loops": raw_state.get("harness_loops") if isinstance(raw_state.get("harness_loops"), list) else [],
             "model": str(raw_state.get("model") or ""),
             "generation_mode": str(raw_state.get("generation_mode") or ""),
             "focus_role_id": str(raw_state.get("focus_role_id") or ""),
@@ -810,6 +811,7 @@ def _public_career_report_job(raw_job):
             "report_id": str(raw_job.get("report_id") or ""),
             "progress": raw_job.get("progress") if isinstance(raw_job.get("progress"), list) else [],
             "agent_activity": raw_job.get("agent_activity") if isinstance(raw_job.get("agent_activity"), dict) else {},
+            "harness_loops": raw_job.get("harness_loops") if isinstance(raw_job.get("harness_loops"), list) else [],
             "model": str(raw_job.get("model") or ""),
             "generation_mode": str(raw_job.get("generation_mode") or ""),
         })

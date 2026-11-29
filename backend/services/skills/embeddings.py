@@ -33,6 +33,9 @@ def embedding_input(text):
     return text if len(text) <= 6000 else text[:3000] + "\n" + text[-2999:]
 
 
+_EMBED_SEMAPHORE = threading.Semaphore(2)
+
+
 class OpenAIEmbedder:
     """批量取向量并做 L2 归一化，之后点积就是余弦相似度。"""
 
@@ -44,13 +47,14 @@ class OpenAIEmbedder:
         self.model = model
         self.namespace = hashlib.sha256(f"{base_url.rstrip('/')}:{model}".encode()).hexdigest()
         self.batch_size = batch_size
-        self._client = OpenAI(api_key=api_key, base_url=normalize_sdk_base_url(base_url), timeout=timeout, max_retries=1)
+        self._client = OpenAI(api_key=api_key, base_url=normalize_sdk_base_url(base_url), timeout=timeout, max_retries=3)
 
     def embed(self, texts):
         texts = [embedding_input(text) for text in texts]
         vectors = []
         for start in range(0, len(texts), self.batch_size):
-            response = self._client.embeddings.create(model=self.model, input=texts[start:start + self.batch_size])
+            with _EMBED_SEMAPHORE:
+                response = self._client.embeddings.create(model=self.model, input=texts[start:start + self.batch_size])
             vectors.extend(item.embedding for item in sorted(response.data, key=lambda item: item.index))
         matrix = np.asarray(vectors, dtype=np.float32)
         if matrix.ndim != 2 or len(matrix) != len(texts) or not np.isfinite(matrix).all():

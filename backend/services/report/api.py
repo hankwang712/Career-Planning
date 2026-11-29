@@ -227,6 +227,7 @@ def api_career_report_generate_start():
     profile_payload["agent_memory"] = _build_career_report_agent_memory(state, profile_payload, role_payload)
 
     continuation = None
+    continuation_snapshot = None
     report_id = str(payload.get("continue_report_id") or "").strip()
     try:
         if report_id:
@@ -237,6 +238,7 @@ def api_career_report_generate_start():
             response = payload.get("response") or {}
             validate_report_continuation(response, snapshot)
             continuation = {"checkpoint_id": checkpoint_id, "response": response}
+            continuation_snapshot = snapshot
         else:
             report_id = f"report-{uuid.uuid4().hex[:12]}"
             selected_source_id = str(payload.get("resume_source_id") or "").strip() or None
@@ -285,20 +287,72 @@ def api_career_report_generate_start():
                    "selection": dict(selection_snapshot), "continuation": continuation}
 
     job_id = uuid.uuid4().hex
-    stage_label = next((item["label"] for item in CAREER_REPORT_STAGE_DEFS if item["key"] == "resume_analysis"), "简历分析")
+    stage_labels = {item["key"]: item["label"] for item in CAREER_REPORT_STAGE_DEFS}
+    initial_stage = "resume_analysis"
+    initial_detail = "任务已创建，等待后台编排"
+    initial_activity = {}
+    initial_loops = []
+    if continuation and continuation_snapshot:
+        prev_activity = report_state.get("agent_activity") if isinstance(report_state.get("agent_activity"), dict) else {}
+        for key, entry in prev_activity.items():
+            if isinstance(entry, dict) and entry.get("status") in {"done", "skipped"}:
+                initial_activity[key] = dict(entry)
+        saved_results = continuation_snapshot.get("results") if isinstance(continuation_snapshot.get("results"), dict) else {}
+        for key in ("resume_analysis", "job_analysis", "recruitment_search", "career_decision", "action_planning"):
+            res = saved_results.get(key)
+            if isinstance(res, dict) and res.get("status") in {"ok", "insufficient_evidence"}:
+                initial_activity.setdefault(key, {"status": "done", "message": "分析已完成，结果已交给后续步骤"})
+            elif isinstance(res, dict) and res.get("status") == "skipped":
+                initial_activity.setdefault(key, {"status": "skipped", "message": "本次跳过"})
+        initial_loops = list(continuation_snapshot.get("loops") or report_state.get("harness_loops") or [])
+        if continuation_snapshot.get("review"):
+            initial_activity["review"] = {"status": "done", "message": "方向与时间已确认，继续推进"}
+            answers = (continuation.get("response") or {}).get("answers") or {}
+            has_resume_ans = bool(answers.get("resume_analysis"))
+            has_search_ans = bool(answers.get("recruitment_search"))
+            has_decision_ans = bool(answers.get("career_decision"))
+            if has_resume_ans or has_search_ans or has_decision_ans:
+                initial_stage = "career_decision"
+                initial_detail = "已收到补充信息，正在结合新回答复核职业决策"
+            else:
+                initial_stage = "action_planning"
+                initial_detail = "已确认方向与时间，正在安排行动计划"
+        else:
+            next_step = (continuation_snapshot.get("next") or [""])[0]
+            step_stage_map = {
+                "action_planning": ("action_planning", "正在从保存进度继续生成行动计划"),
+                "career_decision": ("career_decision", "正在从保存进度继续职业决策"),
+                "reconsider": ("career_decision", "正在结合补查结果重新复核职业决策"),
+                "revise": ("career_decision", "正在结合补充信息复核职业决策"),
+                "supplement_evidence": ("job_analysis", "正在从保存进度补查岗位要求"),
+                "parallel_analysis": ("resume_analysis", "正在从保存进度继续并行分析"),
+                "job_constraints": ("resume_analysis", "正在从保存进度继续分析"),
+            }
+            if continuation_snapshot.get("complete"):
+                initial_stage, initial_detail = "report_writer", "正在重新整理并保存报告"
+            else:
+                initial_stage, initial_detail = step_stage_map.get(
+                    next_step,
+                    (str(report_state.get("stage") or "resume_analysis"), "正在从已保存进度继续执行"),
+                )
+            initial_activity.pop(initial_stage, None)
+    stage_label = stage_labels.get(initial_stage, "工作流执行")
+    initial_progress = build_stage_progress(initial_stage)
     job = {
         "job_id": job_id,
         "username": username,
         "status": "queued",
-        "stage": "resume_analysis",
+        "stage": initial_stage,
         "stage_label": stage_label,
-        "stage_detail": "任务已创建，等待后台编排",
+        "stage_detail": initial_detail,
         "message": "",
         "created_at": int(time.time()),
         "started_at": 0,
         "finished_at": 0,
         "report_id": report_id,
-        "progress": build_stage_progress("resume_analysis"),
+        "progress": initial_progress,
+        "agent_activity": initial_activity,
+        "harness_loops": initial_loops,
         "model": str(runtime_llm.get("model") or ""),
         "generation_mode": "langgraph",
         "cancel_requested": False,
@@ -325,14 +379,16 @@ def api_career_report_generate_start():
     _save_career_report_progress(
         username,
         job_id,
-        "resume_analysis",
+        initial_stage,
         stage_label,
-        "任务已创建，等待后台编排",
+        initial_detail,
         status="queued",
         report_id=report_id,
         model=str(runtime_llm.get("model") or ""),
         generation_mode="langgraph",
         focus_role_id=focus_role_id,
+        agent_activity=initial_activity,
+        harness_loops=initial_loops,
     )
 
     thread = threading.Thread(
@@ -347,6 +403,12 @@ def api_career_report_generate_start():
         "message": "职业规划报告任务已启动。",
         "job_id": job_id,
         "report_id": report_id,
+        "stage": initial_stage,
+        "stage_label": stage_label,
+        "stage_detail": initial_detail,
+        "progress": initial_progress,
+        "agent_activity": initial_activity,
+        "harness_loops": initial_loops,
         "already_running": False,
     })
 

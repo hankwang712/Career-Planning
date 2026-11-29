@@ -29,7 +29,7 @@ def validation_detail(error):
 def repair_reduced_dependencies(plan, prepared):
     """Repair only a reduced subset; never change task content, evidence or resource limits."""
     errors = verify_action_plan(plan, prepared)
-    if not any(error.startswith("缩减方案遗漏") for error in errors):
+    if not any(error.startswith(("缩减方案遗漏", "缩减方案第 ")) for error in errors):
         return None
     if any(not error.startswith(("缩减方案遗漏", "缩减方案第 ")) for error in errors):
         return None
@@ -127,7 +127,7 @@ class ReportActionPlanningAgent(ActionPlanningAgent):
         contract = json.dumps(schema.model_json_schema(mode="validation"), ensure_ascii=False)
         messages = [SystemMessage(content=self.system_prompt + "\n\n直接返回一个符合以下 JSON Schema 的 JSON 对象，不调用工具，不使用 Markdown 围栏：\n" + contract),
                     *self.make_inputs(prepared)["messages"]]
-        attempts = min(self.max_model_calls, 3)
+        attempts = min(self.max_model_calls, 4)
         result = None
         accepted_adjustment = None
         for attempt in range(1, attempts + 1):
@@ -175,7 +175,7 @@ class ReportActionPlanningAgent(ActionPlanningAgent):
             if attempt < attempts:
                 messages.extend([AIMessage(content=content), HumanMessage(content=
                     "上次 JSON 未通过校验，原因如下：\n" + detail +
-                    "\n请返回修正后的完整 JSON。保持原始证据和 check_id，不增加用户时间或预算，无法安排的任务放入 deferred_actions。")])
+                    "\n请逐项修正后返回完整 JSON。输出前请逐周加总 tasks 的 hours 以及 reduced_plan.keep_task_ids 对应任务的 hours，确保每周期均不超过上限；保持原始证据和 check_id，不增加用户时间或预算，无法安排的任务放入 deferred_actions。")])
 
         result["execution"] = {**metrics.summary(), "output_mode": "validated_json", "attempts": attempt}
         if accepted_adjustment:

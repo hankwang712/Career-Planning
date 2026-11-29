@@ -159,7 +159,7 @@ async def run_radar_pipeline(agent, prepared, config=None):
         nonlocal used
         async def event(phase, **fields):
             await adispatch_custom_event("recruitment_progress", {"phase": phase, **fields}, config=config)
-        async def ask(schema, prompt, payload, phase):
+        async def ask(schema, prompt, payload, phase, *, expected_source_ids=None):
             nonlocal used
             messages = [SystemMessage(content=prompt + "\nJSON Schema:\n" + json.dumps(schema.model_json_schema(), ensure_ascii=False)),
                         HumanMessage(content=json.dumps(payload, ensure_ascii=False))]
@@ -178,8 +178,9 @@ async def run_radar_pipeline(agent, prepared, config=None):
                         raise ValueError("模型输出被截断，请精简结论和引用")
                     result = schema.model_validate(json.loads(content))
                     if isinstance(result, RadarReview):
+                        expected = set(expected_source_ids) if expected_source_ids is not None else set(prepared["_sources"])
                         identifiers = [row.source_id for row in result.decisions]
-                        if len(set(identifiers)) != len(identifiers) or set(identifiers) != set(prepared["_sources"]):
+                        if len(set(identifiers)) != len(identifiers) or set(identifiers) != expected:
                             raise ValueError("必须逐条覆盖全部source_id，各一次")
                     return result
                 except (ValueError, ValidationError, TypeError) as error:
@@ -270,13 +271,33 @@ async def run_radar_pipeline(agent, prepared, config=None):
         source_keys = {candidate_identity(source["job"]): identifier for identifier, source in prepared["_sources"].items()}
         for record in prepared["_tool_runs"]:
             record["source_ids"] = [source_keys[key] for key in record.pop("_candidate_keys", []) if key in source_keys]
+        def compact_review_source(source, max_chars):
+            return {
+                "source_id": source["source_id"],
+                "title": source["title"],
+                "publisher": source.get("publisher", ""),
+                "read_state": source.get("read_state", "listing"),
+                "published_at": source.get("published_at"),
+                "updated_at": source.get("updated_at"),
+                "source_type": source.get("source_type", ""),
+                "content": review_excerpt(source, plan.intent, max_chars),
+            }
+
         findings, decisions = [], []
         if prepared["_sources"] and used < agent.max_model_calls:
             await event("reviewing", reason=f"核对{len(prepared['_sources'])}条候选的岗位、城市、实习或校招类别，区分汇总线索和已读公告")
             try:
-                review = await ask(RadarReview, REVIEW_PROMPT, {"request": request, "intent": plan.intent.model_dump(mode="json"),
-                    "sources": [{**{key: value for key, value in source.items() if key != "job"}, "content": source["content"][:6500]}
-                                for source in prepared["_sources"].values()]}, "reviewing")
+                review = await ask(
+                    RadarReview,
+                    REVIEW_PROMPT,
+                    {
+                        "request": request,
+                        "intent": plan.intent.model_dump(mode="json"),
+                        "sources": [compact_review_source(source, 2500) for source in prepared["_sources"].values()],
+                    },
+                    "reviewing",
+                    expected_source_ids=list(prepared["_sources"].keys()),
+                )
                 decisions = review.decisions
             except Exception as error:
                 raw["limitations"].append(f"语义核对未完成（{type(error).__name__}），已保留召回线索，不声称条件已满足。")
@@ -298,25 +319,36 @@ async def run_radar_pipeline(agent, prepared, config=None):
             prepared["_tool_runs"].append(detail_record)
             verified = await verify_recruitment_radar_candidates.ainvoke({"jobs": rows, "read_limit": read_budget},
                 config=merge_configs(config, {"callbacks": [metrics]}))
-            changed = False
+            changed_ids = []
             for identifier, job in zip(shortlist, verified["jobs"]):
                 if job.get("detail_state") not in {"not_read", None}:
                     verified_ids.add(identifier)
                 updated = build_source(identifier, job)
-                changed = changed or updated != prepared["_sources"][identifier]
+                if updated != prepared["_sources"][identifier]:
+                    changed_ids.append(identifier)
                 prepared["_sources"][identifier] = updated
                 index = int(identifier[1:]) - 1
                 raw["jobs"][index] = job
                 raw["candidates"][index].update(published_at=job["published_at"], read=job["detail_state"] == "read",
                     content_preview=job["description"][:1000], detail_state=job["detail_state"], detail_error=job.get("detail_error"))
             detail_record.update(status="ok", source_ids=shortlist)
-            if changed and used < agent.max_model_calls:
+            if changed_ids and used < agent.max_model_calls:
                 try:
-                    await event("reviewing", reason="已读取优先候选的正文，重新核对实际岗位、招聘类别和发布日期")
-                    checked = await ask(RadarReview, REVIEW_PROMPT, {"request": request, "intent": plan.intent.model_dump(mode="json"),
-                    "sources": [{**{k:v for k,v in source.items() if k != "job"}, "content": review_excerpt(source, plan.intent, min(12000, max(4500, 180000 // len(prepared["_sources"]))))}
-                                    for source in prepared["_sources"].values()]}, "reviewing")
-                    decisions = checked.decisions
+                    await event("reviewing", reason=f"已读取 {len(changed_ids)} 条优先候选的正文，重新核对实际岗位、招聘类别和发布日期")
+                    per_source_budget = min(10000, max(4000, 80000 // max(1, len(changed_ids))))
+                    checked = await ask(
+                        RadarReview,
+                        REVIEW_PROMPT,
+                        {
+                            "request": request,
+                            "intent": plan.intent.model_dump(mode="json"),
+                            "sources": [compact_review_source(prepared["_sources"][sid], per_source_budget) for sid in changed_ids],
+                        },
+                        "reviewing",
+                        expected_source_ids=changed_ids,
+                    )
+                    updated_map = {row.source_id: row for row in checked.decisions}
+                    decisions = [updated_map.get(row.source_id, row) for row in decisions]
                 except Exception as error:
                     raw["limitations"].append(f"正文复核未完成（{type(error).__name__}），保留初筛线索，未确认的条件仍单独标注。")
         now = datetime.fromisoformat(prepared["analysis_date"])
