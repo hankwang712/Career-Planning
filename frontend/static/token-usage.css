@@ -1,5 +1,5 @@
 :root {
-  --tu-bg: #f4f7ff;
+  --tu-bg: var(--dr-paper, #fff);
   --tu-card: rgba(255, 255, 255, 0.94);
   --tu-border: #e2e8f0;
   --tu-ink: #0f172a;
@@ -14,8 +14,7 @@ body.tu-body {
   min-height: 100vh;
   color: var(--tu-ink);
   font-family: var(--app-font-stack, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif);
-  background:
-    var(--dr-surface-soft, #f6f6f2);
+  background: var(--tu-bg);
 }
 
 .tu-topbar {

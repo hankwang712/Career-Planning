@@ -1,7 +1,7 @@
 .sbti-page {
     margin: 0;
     min-height: 100vh;
-    background: var(--dr-surface-soft, #f6f6f2);
+    background: var(--dr-paper, #fff);
     color: #0f172a;
 }
 

@@ -2,7 +2,7 @@
 :root {
   --product-accent: #23534a;
   --product-accent-hover: #193f38;
-  --product-bg: var(--dr-paper, #f5f4f0);
+  --product-bg: var(--dr-paper, #fff);
   --product-card: #ffffff;
   --product-text: #20304a;
   --product-muted: #7b8ba3;
@@ -10,7 +10,7 @@
   --cs-primary: var(--dr-accent, #23534a);
   --cs-primary-light: #508afa;
   --cs-primary-soft: #edf4ff;
-  --cs-bg: var(--dr-paper, #f5f4f0);
+  --cs-bg: var(--dr-paper, #fff);
   --cs-bg-alt: #eff5ff;
   --cs-surface: #ffffffed;
   --cs-surface-strong: #fff;
@@ -20,7 +20,7 @@
   --cs-text: #20304a;
   --cs-secondary: #647792;
   --cs-muted: #7b8ba3;
-  --home-bg: var(--dr-paper, #f5f4f0);
+  --home-bg: var(--dr-paper, #fff);
   --home-surface-soft: #eff5ff;
   --home-text: #20304a;
   --home-muted: #75859c;
@@ -30,7 +30,7 @@
   --home-accent-soft: #edf3ff;
   --home-shadow: 0 12px 40px #31568709;
   --home-shadow-soft: 0 4px 20px #31568706;
-  --uc-bg: var(--dr-paper, #f5f4f0);
+  --uc-bg: var(--dr-paper, #fff);
   --uc-copy: #20304a;
   --uc-muted: #7b8ba3;
   --uc-line: #e7edf6;
@@ -41,7 +41,7 @@
 }
 body.bg-gray-50, body.user-center-page {
   color: var(--product-text);
-  background: var(--dr-surface-soft, #f6f6f2) !important;
+  background: var(--product-bg) !important;
 }
 body.bg-gray-50 .ambient-orb { display: none; }
 nav.gradient-bg {

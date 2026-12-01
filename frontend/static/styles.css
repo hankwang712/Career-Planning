@@ -12948,9 +12948,7 @@ body.career-interview-open {
 
 html,
 body {
-    background:
-        var(--dr-surface-soft, #f6f6f2) !important;
-    background-attachment: fixed;
+    background: var(--dr-paper, #fff) !important;
     color: var(--cs-text);
 }
 

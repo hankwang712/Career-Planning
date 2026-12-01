@@ -28,11 +28,8 @@
   --accent-green: #10b981;
   --accent-orange: #f59e0b;
   --accent-red: #ef4444;
-  --bg-primary: #f8fafc;
+  --bg-primary: var(--dr-paper, #fff);
   --bg-secondary: #f1f5f9;
-  --liquid-1: rgba(14, 165, 233, 0.15);
-  --liquid-2: rgba(139, 92, 246, 0.15);
-  --liquid-3: rgba(236, 72, 153, 0.15);
 }
 
 html {
@@ -47,65 +44,6 @@ body {
   overflow: hidden;
   height: 100vh;
   width: 100vw;
-}
-
-/* Background */
-.bg-canvas {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  overflow: hidden;
-}
-
-.bg-orb {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(100px);
-  opacity: 0.5;
-  animation: orbFloat 25s ease-in-out infinite;
-}
-
-.bg-orb:nth-child(1) {
-  width: 500px;
-  height: 500px;
-  background: radial-gradient(circle, var(--liquid-1), transparent 70%);
-  top: -10%;
-  left: -5%;
-  animation-delay: 0s;
-}
-
-.bg-orb:nth-child(2) {
-  width: 400px;
-  height: 400px;
-  background: radial-gradient(circle, var(--liquid-2), transparent 70%);
-  top: 50%;
-  right: -10%;
-  animation-delay: -8s;
-}
-
-.bg-orb:nth-child(3) {
-  width: 600px;
-  height: 600px;
-  background: radial-gradient(circle, var(--liquid-3), transparent 70%);
-  bottom: -20%;
-  left: 30%;
-  animation-delay: -16s;
-}
-
-@keyframes orbFloat {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  33% { transform: translate(40px, -30px) scale(1.1); }
-  66% { transform: translate(-30px, 40px) scale(0.95); }
-}
-
-.bg-grid {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  background-image: 
-    linear-gradient(rgba(0,0,0,0.02) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0,0,0,0.02) 1px, transparent 1px);
-  background-size: 40px 40px;
 }
 
 /* Layout */
@@ -931,13 +869,6 @@ body.resume-deep-audit-standalone .main-content {
   </head>
 <body class="resume-deep-audit-standalone">
 {% include "partials/page_loader.html" %}
-<div class="bg-canvas">
-  <div class="bg-orb"></div>
-  <div class="bg-orb"></div>
-  <div class="bg-orb"></div>
-</div>
-<div class="bg-grid"></div>
-
 <div class="app-container">
   <nav class="top-nav">
     <div class="nav-left">

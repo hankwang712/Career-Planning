@@ -1,4 +1,4 @@
-:root { color-scheme: light; font: 14px/1.45 system-ui, "Microsoft YaHei", sans-serif; color: #18181b; background: #fdfdfd; }
+:root { color-scheme: light; font: 14px/1.45 system-ui, "Microsoft YaHei", sans-serif; color: #18181b; background: var(--dr-paper, #fff); }
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; }
 button, input, textarea, select { font: inherit; color: inherit; }

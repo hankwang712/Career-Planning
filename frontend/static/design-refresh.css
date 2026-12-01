@@ -11,7 +11,7 @@
 
 /* ---------- 1. 令牌 ---------- */
 html:root {
-  --dr-paper: #f5f4f0;
+  --dr-paper: #ffffff;
   --dr-paper-deep: #e9e8e1;
   --dr-surface: #ffffff;
   --dr-surface-soft: #f6f6f2;

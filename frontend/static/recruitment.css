@@ -2228,7 +2228,7 @@ html .rp-drawer .rp-rw-foot-primary:hover:not(:disabled) { background: var(--dr-
   background:
     linear-gradient(95deg, rgba(245, 244, 240, 0.97) 0%, rgba(245, 244, 240, 0.88) 46%, rgba(245, 244, 240, 0.12) 72%, rgba(245, 244, 240, 0.04) 100%),
     url("/static/brand/recruitment/collect-hero.jpg") right center / auto 118% no-repeat,
-    var(--dr-paper, #f5f4f0);
+    var(--dr-paper, #fff);
   border-bottom: 1px solid #dfe6f5;
   overflow: hidden;
 }
@@ -3711,8 +3711,7 @@ html .rp-drawer .rp-history-toggle:hover { color: var(--dr-accent, #23534a); }
    克制高质感视觉体系（对齐全站海图纸面 + 深墨/群青精密风格）
    ========================================================= */
 body.rp-page-body {
-  background:
-    var(--dr-surface-soft, #f6f6f2) !important;
+  background: var(--dr-paper, #fff) !important;
   min-height: 100vh;
 }
 html .rp-main .rp-hero-header {
