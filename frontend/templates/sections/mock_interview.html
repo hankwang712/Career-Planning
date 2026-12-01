@@ -24,7 +24,6 @@
             </div>
             <div class="mi-studio-art" aria-hidden="true">
                 <img src="{{ url_for('static', filename='assets/interview-studio.webp') }}" alt="" width="1200" height="800" decoding="async">
-                <div class="mi-studio-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
             </div>
         </section>
 
@@ -135,10 +134,9 @@
                 </div>
                 <p id="miGrowthEmpty" class="mi-panel-empty">完成一次练习后，这里会显示你的复盘表现。</p>
                 <svg id="miGrowthChart" class="mi-growth-chart" viewBox="0 0 264 70" role="img" hidden>
-                    <defs><linearGradient id="miGrowthFill" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#9087ee" stop-opacity=".31"/><stop offset="1" stop-color="#9087ee" stop-opacity="0"/></linearGradient></defs>
-                    <path id="miGrowthArea" fill="url(#miGrowthFill)"/>
-                    <polyline id="miGrowthLine" fill="none" stroke="#6554c9" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
-                    <circle id="miGrowthPoint" r="3.5" fill="#6554c9"/>
+                    <path id="miGrowthArea" fill="var(--dr-accent-soft)"/>
+                    <polyline id="miGrowthLine" fill="none" stroke="var(--mi-accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+                    <circle id="miGrowthPoint" r="3.5" fill="var(--mi-accent)"/>
                 </svg>
                 <div class="mi-growth-result" id="miGrowthResult" hidden>
                     <span id="miGrowthMeta">最近综合表现</span>

@@ -180,9 +180,8 @@
     const wrap = node("div", "", "rp-cr-ring-wrap");
     wrap.innerHTML =
       `<svg viewBox="0 0 60 60" class="rp-cr-ring-svg">` +
-      `<defs><linearGradient id="rpCrRingG" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#60a5fa"/><stop offset="100%" stop-color="#4f46e5"/></linearGradient></defs>` +
       `<circle cx="30" cy="30" r="${r}" class="rp-cr-ring-bg"/>` +
-      `<circle cx="30" cy="30" r="${r}" class="rp-cr-ring-fg" stroke="url(#rpCrRingG)" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"/>` +
+      `<circle cx="30" cy="30" r="${r}" class="rp-cr-ring-fg" stroke="var(--dr-accent, #23534a)" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"/>` +
       `</svg>` +
       `<span class="rp-cr-ring-val">${score != null ? pct + "%" : "—"}</span>`;
     return wrap;
@@ -199,9 +198,6 @@
 
     /* Top Header */
     const head = node("header", "", "rp-cr-head");
-    const headWave = node("div", "", "rp-cr-head-wave");
-    headWave.setAttribute("aria-hidden", "true");
-    headWave.innerHTML = `<svg viewBox="0 0 1200 120" preserveAspectRatio="none"><defs><linearGradient id="rpCrWaveG" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#c7d2fe" stop-opacity="0.35"/><stop offset="48%" stop-color="#818cf8" stop-opacity="0.45"/><stop offset="100%" stop-color="#93c5fd" stop-opacity="0.35"/></linearGradient></defs><path d="M260,0 C480,10 560,72 740,52 C920,32 1030,0 1200,0 L1200,120 L0,120 L0,0 Z" fill="url(#rpCrWaveG)" opacity="0.55"/><path d="M0,18 C220,5 420,98 690,58 C880,30 1020,8 1200,14 L1200,120 L0,120 Z" fill="#ffffff" fill-opacity="0.62"/></svg>`;
 
     const headBrand = node("div", "", "rp-cr-head-brand");
     const monogramChar = (String(job.title || "A").replace(/^[^A-Za-z\u4e00-\u9fff]+/, "")[0] || "A").toUpperCase();
@@ -226,7 +222,7 @@
     closeBtn.setAttribute("aria-label", "关闭作战室");
     closeBtn.addEventListener("click", () => dialog.close());
     headRight.append(approveBtn, closeBtn);
-    head.append(headWave, headBrand, headRight);
+    head.append(headBrand, headRight);
 
     /* 3-Column Linked Grid */
     const grid = node("div", "", "rp-cr-grid");

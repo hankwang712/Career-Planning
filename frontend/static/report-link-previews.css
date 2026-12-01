@@ -19,7 +19,7 @@ a.report-link-card {
 }
 a.report-link-card:hover { border-color: #a4bbde; box-shadow: 0 5px 18px #2949720d; text-decoration: none; }
 a.report-link-card:focus-visible { outline: 2px solid #6d94d2; outline-offset: 3px; }
-.report-link-media { position: relative; display: grid; place-items: center; min-height: 112px; overflow: hidden; border-radius: 9px; background: linear-gradient(135deg, #f1f5fc, #e6edf8); color: #7f9ac1; }
+.report-link-media { position: relative; display: grid; place-items: center; min-height: 112px; overflow: hidden; border-radius: 9px; background: var(--dr-surface-soft, #f6f6f2); color: #7f9ac1; }
 .report-link-media svg { width: 38px; height: 38px; }
 .report-link-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border: 0; border-radius: inherit; }
 .report-link-content { display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; padding: 3px 4px 3px 0; }

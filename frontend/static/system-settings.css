@@ -36,7 +36,7 @@
 }
 .sc-overview-heading { display: flex; align-items: center; gap: 12px; }
 .sc-icon { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: var(--dr-radius-sm); background: var(--dr-accent-soft); color: var(--dr-accent); }
-.sc-icon-overview { width: 48px; height: 48px; color: white; background: linear-gradient(145deg, var(--dr-accent), var(--dr-accent-hover)); }
+.sc-icon-overview { width: 48px; height: 48px; color: white; background: var(--dr-accent, #23534a); }
 .sc-icon-overview svg { width: 25px; height: 25px; }
 .sc-overview h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; margin: 0; font-size: clamp(19px, 2.2vw, 28px); line-height: 1.25; }
 .sc-overview-heading p { margin: 4px 0 0; color: var(--dr-muted); font-size: 12px; }
@@ -47,7 +47,7 @@
 .sc-metric dl { min-width: 0; margin: 0; }
 .sc-metric dt { font-size: 12px; font-weight: 650; }
 .sc-metric dd { margin: 0; font-family: var(--app-display-stack); font-size: 29px; line-height: 1.1; font-weight: 720; font-variant-numeric: tabular-nums; }
-.sc-metric-required { background: linear-gradient(115deg, var(--dr-surface), #e8f2fd); }
+.sc-metric-required { background: var(--dr-surface-soft, #f6f6f2); }
 .sc-metric-required .sc-icon { background: #e1edfc; }
 .sc-metric-optional { background: linear-gradient(115deg, var(--dr-surface), #efebfc); }
 .sc-metric-optional .sc-icon { background: #ebe5fa; color: #6242a7; }
@@ -193,8 +193,8 @@ a[data-status="partial"] .sc-dot { background: var(--dr-warning); }
   border-radius: 12px; color: #ffffff; box-shadow: 0 4px 12px -4px rgba(37, 99, 235, 0.35);
 }
 .sc-ops-tile svg { width: 20px; height: 20px; }
-.sc-ops-tile-blue { background: linear-gradient(135deg, #2563eb 0%, #3b82f6 100%); }
-.sc-ops-tile-indigo { background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); }
+.sc-ops-tile-blue { background: var(--dr-accent, #23534a); }
+.sc-ops-tile-indigo { background: var(--dr-accent, #23534a); }
 .sc-ops-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sc-ops-title-row h3 { margin: 0; font-size: 14.5px; font-weight: 700; color: #0f172a; }
 .sc-ops-desc { margin: 4px 0 0; font-size: 12px; line-height: 1.55; color: #64748b; }
@@ -205,7 +205,7 @@ a[data-status="partial"] .sc-dot { background: var(--dr-warning); }
 }
 .sc-ops-badge[data-state="ok"] { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
 .sc-ops-badge[data-state="warn"] { background: #fffbeb; color: #b45309; border-color: #fde68a; }
-.sc-ops-badge-indigo { background: #eef2ff; color: #4338ca; border-color: #c7d2fe; }
+.sc-ops-badge-indigo { background: var(--dr-surface-soft, #f6f6f2); color: var(--dr-accent, #23534a); border-color: #c7d2fe; }
 .sc-ops-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .sc-ops-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -250,7 +250,7 @@ a[data-status="partial"] .sc-dot { background: var(--dr-warning); }
   padding: 4px 10px; border-radius: 999px;
   border: 1px solid #e2e8f0; background: #ffffff; font-size: 12px; color: #334155;
 }
-.sc-usage-feat-chip b { color: #4338ca; font-variant-numeric: tabular-nums; }
+.sc-usage-feat-chip b { color: var(--dr-accent, #23534a); font-variant-numeric: tabular-nums; }
 .sc-diag-fix { margin-top: 3px; font-size: 11px; color: #b45309; background: #fffbeb; padding: 3px 7px; border-radius: 6px; border: 1px solid #fde68a; }
 .sc-preset-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
 .sc-preset-label { font-size: 11.5px; color: #64748b; font-weight: 600; }
@@ -259,7 +259,7 @@ a[data-status="partial"] .sc-dot { background: var(--dr-warning); }
   background: #f8fafc; color: #334155; font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer;
   transition: all 0.14s ease;
 }
-.sc-preset-chip:hover { border-color: #6366f1; background: #eef2ff; color: #4338ca; }
+.sc-preset-chip:hover { border-color: var(--dr-accent, #23534a); background: var(--dr-surface-soft, #f6f6f2); color: var(--dr-accent, #23534a); }
 .sc-dirty-bar {
   position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 9400;
   display: inline-flex; align-items: center; gap: 12px;

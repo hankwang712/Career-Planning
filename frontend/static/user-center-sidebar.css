@@ -18,7 +18,7 @@
 .uc-workspace-sidebar .uc-brand-mark {
     display: grid; flex: none; place-items: center; width: 40px; height: 40px;
     border-radius: 11px; box-shadow: none; color: #fff;
-    background: linear-gradient(135deg, #1a365d 0%, #2b6cb0 58%, #319795 100%);
+    background: var(--dr-ink, #232b28);
 }
 .uc-workspace-sidebar .uc-brand-mark svg { width: 27px; height: 27px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .uc-workspace-sidebar .uc-brand-copy { display: grid; gap: .18rem; }

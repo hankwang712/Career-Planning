@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   --home-bg: #f5f1ea;
   --home-surface: rgba(255, 255, 255, 0.86);
   --home-surface-strong: #ffffff;
@@ -864,9 +864,7 @@ body.bg-gray-50 select {
 
 body.bg-gray-50 {
   background:
-    radial-gradient(circle at 8% 0%, rgba(125, 148, 171, 0.18), transparent 34%),
-    radial-gradient(circle at 100% 14%, rgba(83, 111, 141, 0.16), transparent 28%),
-    linear-gradient(180deg, #f3f7fb 0%, #e8edf3 42%, #dfe6ee 100%);
+    var(--dr-surface-soft, #f6f6f2);
 }
 
 .ambient-orb.a {
@@ -888,7 +886,7 @@ nav.gradient-bg {
 }
 
 nav.gradient-bg .nav-brand-mark {
-  background: linear-gradient(145deg, #4b6887 0%, #223a57 100%);
+  background: var(--dr-ink, #232b28);
 }
 
 nav.gradient-bg h1 {
@@ -923,9 +921,7 @@ nav.gradient-bg button[aria-label]:not(.nav-workspace-pill) {
 
 #dashboard.cs-home-concierge::before {
   background:
-    radial-gradient(circle at 10% 0%, rgba(166, 184, 202, 0.18), transparent 28%),
-    radial-gradient(circle at 100% 6%, rgba(87, 113, 142, 0.12), transparent 22%),
-    linear-gradient(180deg, #f1f6fb 0%, #e7edf4 44%, #e0e7ef 100%);
+    var(--dr-surface-soft, #f6f6f2);
 }
 
 #dashboard.cs-home-concierge::after {
@@ -956,18 +952,14 @@ nav.gradient-bg button[aria-label]:not(.nav-workspace-pill) {
   padding: 2rem 0 1.5rem;
   border-radius: 2.4rem;
   background:
-    radial-gradient(circle at 88% 18%, rgba(70, 101, 132, 0.18), transparent 20%),
-    radial-gradient(circle at 0% 8%, rgba(171, 187, 205, 0.2), transparent 25%),
-    linear-gradient(140deg, rgba(249, 252, 255, 0.98) 0%, rgba(239, 245, 251, 0.98) 56%, rgba(231, 238, 246, 0.98) 100%);
+    var(--dr-surface-soft, #f6f6f2);
   border: 1px solid rgba(53, 78, 104, 0.12);
   box-shadow: 0 32px 80px rgba(20, 34, 50, 0.1);
 }
 
 .cs-hero-product::before {
   opacity: 0.14;
-  background-image:
-    linear-gradient(rgba(73, 96, 121, 0.52) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(73, 96, 121, 0.52) 1px, transparent 1px);
+  background-image: none;
   background-size: 56px 56px;
 }
 
@@ -1024,7 +1016,7 @@ nav.gradient-bg button[aria-label]:not(.nav-workspace-pill) {
 }
 
 .cs-hero-product-dot {
-  background: linear-gradient(135deg, #4b6887 0%, #223a57 100%);
+  background: var(--dr-ink, #232b28);
 }
 
 .cs-hero-brand-title {
@@ -1054,7 +1046,7 @@ nav.gradient-bg button[aria-label]:not(.nav-workspace-pill) {
 }
 
 .cs-hero-kimi-em {
-  background: linear-gradient(120deg, #355b82 0%, #6f87a0 56%, #a9b8c7 100%);
+  background: var(--dr-accent, #23534a);
   -webkit-background-clip: text;
   background-clip: text;
 }
@@ -1100,7 +1092,7 @@ nav.gradient-bg button[aria-label]:not(.nav-workspace-pill) {
 .cs-product-task-list button,
 .cs-kimi-journey-btn,
 .cs-kimi-bottom-cta-primary {
-  background: linear-gradient(145deg, #4b6887 0%, #223a57 100%);
+  background: var(--dr-ink, #232b28);
   box-shadow: 0 16px 32px rgba(34, 58, 87, 0.2);
 }
 
@@ -1109,7 +1101,7 @@ nav.gradient-bg button[aria-label]:not(.nav-workspace-pill) {
 .cs-product-task-list button:hover,
 .cs-kimi-journey-btn:hover,
 .cs-kimi-bottom-cta-primary:hover {
-  background: linear-gradient(145deg, #3e5f80 0%, #1d324b 100%);
+  background: var(--dr-ink, #232b28);
   box-shadow: 0 18px 36px rgba(34, 58, 87, 0.24);
 }
 
@@ -1191,9 +1183,7 @@ nav.gradient-bg button[aria-label]:not(.nav-workspace-pill) {
   min-height: 35rem;
   border-radius: 2.6rem;
   background:
-    radial-gradient(circle at 20% 12%, rgba(168, 184, 202, 0.26), transparent 24%),
-    radial-gradient(circle at 100% 0%, rgba(75, 104, 135, 0.18), transparent 28%),
-    linear-gradient(180deg, #f8fbff 0%, #eef4fa 100%);
+    var(--dr-surface-soft, #f6f6f2);
   border: 1px solid rgba(53, 78, 104, 0.12);
   box-shadow: 0 32px 70px rgba(26, 41, 61, 0.12);
 }
@@ -1211,7 +1201,7 @@ nav.gradient-bg button[aria-label]:not(.nav-workspace-pill) {
   inset: auto auto 8% -2%;
   width: 20rem;
   height: 20rem;
-  background: radial-gradient(circle, rgba(125, 148, 171, 0.24), transparent 70%);
+  background: none;
 }
 
 .cs-hero-portrait-image {
@@ -1273,7 +1263,7 @@ nav.gradient-bg button[aria-label]:not(.nav-workspace-pill) {
   inset: 0 auto 0 0;
   width: 0.28rem;
   border-radius: 999px;
-  background: linear-gradient(180deg, #4b6887 0%, #7d94ab 100%);
+  background: var(--dr-accent, #23534a);
 }
 
 .cs-hero-floating-proof span {
@@ -1329,7 +1319,7 @@ nav.gradient-bg button[aria-label]:not(.nav-workspace-pill) {
 }
 
 .cs-hero-kimi-trust-item strong {
-  background: linear-gradient(120deg, #4b6887 0%, #223a57 100%);
+  background: var(--dr-accent, #23534a);
   -webkit-background-clip: text;
   background-clip: text;
 }
@@ -1362,7 +1352,7 @@ nav.gradient-bg button[aria-label]:not(.nav-workspace-pill) {
   position: absolute;
   inset: 0 0 auto;
   height: 0.34rem;
-  background: linear-gradient(90deg, rgba(75, 104, 135, 0.95) 0%, rgba(125, 148, 171, 0.72) 100%);
+  background: var(--dr-accent, #23534a);
 }
 
 .cs-home-concierge .cs-product-quick-item:hover,
@@ -1427,7 +1417,7 @@ nav.gradient-bg button[aria-label]:not(.nav-workspace-pill) {
 }
 
 .cs-kimi-step-num {
-  background: linear-gradient(145deg, #4b6887 0%, #223a57 100%);
+  background: var(--dr-ink, #232b28);
   box-shadow: 0 12px 24px rgba(34, 58, 87, 0.18);
 }
 
@@ -1465,19 +1455,19 @@ nav.gradient-bg button[aria-label]:not(.nav-workspace-pill) {
 }
 
 .cs-home-concierge .cs-product-progress-bar span {
-  background: linear-gradient(90deg, #355b82 0%, #6f87a0 100%);
+  background: var(--dr-accent, #23534a);
 }
 
 .cs-home-concierge .cs-product-progress-bar .is-teal {
-  background: linear-gradient(90deg, #4b6887 0%, #7d94ab 100%);
+  background: var(--dr-accent, #23534a);
 }
 
 .cs-home-concierge .cs-product-progress-bar .is-blue {
-  background: linear-gradient(90deg, #5a7490 0%, #8ca0b4 100%);
+  background: var(--dr-accent, #23534a);
 }
 
 .cs-home-concierge .cs-product-progress-bar .is-lavender {
-  background: linear-gradient(90deg, #718aa4 0%, #a6b7c8 100%);
+  background: var(--dr-accent, #23534a);
 }
 
 .cs-home-concierge .cs-product-task-list li.is-done {
@@ -1515,7 +1505,7 @@ nav.gradient-bg button[aria-label]:not(.nav-workspace-pill) {
 }
 
 .cs-home-concierge .cs-product-path-line {
-  background: linear-gradient(90deg, rgba(53, 91, 130, 0.22) 0%, rgba(53, 91, 130, 0.22) 50%, rgba(53, 78, 104, 0.08) 50%, rgba(53, 78, 104, 0.08) 100%);
+  background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .cs-home-concierge .cs-product-path-node > span:first-child {
@@ -1541,8 +1531,7 @@ nav.gradient-bg button[aria-label]:not(.nav-workspace-pill) {
 
 .cs-kimi-bottom-cta {
   background:
-    radial-gradient(circle at 100% 0%, rgba(75, 104, 135, 0.18), transparent 34%),
-    linear-gradient(135deg, rgba(248, 251, 255, 0.98) 0%, rgba(235, 242, 249, 0.98) 100%);
+    var(--dr-surface-soft, #f6f6f2);
   border: 1px solid rgba(53, 78, 104, 0.1);
 }
 
@@ -1650,7 +1639,7 @@ nav.gradient-bg button[aria-label]:not(.nav-workspace-pill) {
 }
 
 .cs-home-concierge .cs-product-card-wide {
-  background: linear-gradient(180deg, rgba(246, 250, 255, 0.98) 0%, rgba(229, 238, 247, 0.96) 100%);
+  background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .cs-home-concierge .cs-product-feature-card:nth-child(2n) {
@@ -1671,7 +1660,7 @@ nav.gradient-bg button[aria-label]:not(.nav-workspace-pill) {
   width: 7rem;
   height: 7rem;
   border-radius: 999px;
-  background: radial-gradient(circle, rgba(140, 162, 184, 0.18), transparent 72%);
+  background: none;
   pointer-events: none;
 }
 
@@ -1903,7 +1892,7 @@ nav.gradient-bg button:focus-visible {
   position: relative;
   overflow: hidden;
   border-radius: 1.2rem;
-  background: linear-gradient(135deg, #203246 0%, #324d6c 52%, #8ba2b6 100%);
+  background: var(--dr-accent, #23534a);
   aspect-ratio: 4 / 3;
 }
 
@@ -1933,15 +1922,15 @@ nav.gradient-bg button:focus-visible {
 }
 
 .cs-home-concierge #careerNewsFeatured .career-news-item--spotlight-prev .career-news-preview-frame {
-  background: linear-gradient(135deg, #233340 0%, #48606f 52%, #aeb9c2 100%);
+  background: var(--dr-accent, #23534a);
 }
 
 .cs-home-concierge #careerNewsFeatured .career-news-item--spotlight-current .career-news-preview-frame {
-  background: linear-gradient(135deg, #203246 0%, #355b82 54%, #9bb1c4 100%);
+  background: var(--dr-accent, #23534a);
 }
 
 .cs-home-concierge #careerNewsFeatured .career-news-item--spotlight-next .career-news-preview-frame {
-  background: linear-gradient(135deg, #192d3c 0%, #425b6f 48%, #7b98b0 100%);
+  background: var(--dr-ink, #232b28);
 }
 
 .cs-home-concierge #careerNewsFeatured .career-news-preview-image {
@@ -2037,8 +2026,7 @@ nav.gradient-bg button:focus-visible {
   border-radius: 1.2rem;
   overflow: visible;
   background:
-    radial-gradient(circle at 50% 46%, rgba(255, 255, 255, 0.88) 0%, rgba(236, 243, 249, 0.86) 44%, rgba(223, 232, 242, 0.84) 100%),
-    linear-gradient(180deg, rgba(239, 245, 251, 0.98), rgba(228, 236, 245, 0.96));
+    var(--dr-surface-soft, #f6f6f2);
   border: 1px solid rgba(120, 144, 168, 0.28);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.78),
@@ -2296,7 +2284,7 @@ nav.gradient-bg button:focus-visible {
   height: 1.85rem;
   padding: 0;
   border-radius: 999px;
-  background: linear-gradient(145deg, rgba(53, 91, 130, 0.14), rgba(53, 91, 130, 0.06));
+  background: var(--dr-surface-soft, #f6f6f2);
   border: 1px solid rgba(53, 91, 130, 0.2);
   color: #355b82;
   font-size: 0.68rem;
@@ -2456,7 +2444,7 @@ nav.gradient-bg button:focus-visible {
   position: relative;
   overflow: hidden;
   border-radius: 1.2rem;
-  background: linear-gradient(135deg, #203246 0%, #324d6c 52%, #8ba2b6 100%);
+  background: var(--dr-accent, #23534a);
   aspect-ratio: 4 / 3;
 }
 
@@ -2516,19 +2504,19 @@ nav.gradient-bg button:focus-visible {
 }
 
 .cs-home-concierge .career-news-track .career-news-item:nth-child(4n + 1) .career-news-preview-frame {
-  background: linear-gradient(135deg, #203246 0%, #355b82 54%, #9bb1c4 100%);
+  background: var(--dr-accent, #23534a);
 }
 
 .cs-home-concierge .career-news-track .career-news-item:nth-child(4n + 2) .career-news-preview-frame {
-  background: linear-gradient(135deg, #233340 0%, #48606f 52%, #aeb9c2 100%);
+  background: var(--dr-accent, #23534a);
 }
 
 .cs-home-concierge .career-news-track .career-news-item:nth-child(4n + 3) .career-news-preview-frame {
-  background: linear-gradient(135deg, #192d3c 0%, #425b6f 48%, #7b98b0 100%);
+  background: var(--dr-ink, #232b28);
 }
 
 .cs-home-concierge .career-news-track .career-news-item:nth-child(4n + 4) .career-news-preview-frame {
-  background: linear-gradient(135deg, #283043 0%, #5a7287 54%, #b4c2cf 100%);
+  background: var(--dr-accent, #23534a);
 }
 
 .cs-home-concierge .career-news-track .career-news-preview-frame,
@@ -3244,7 +3232,7 @@ nav.gradient-bg button:focus-visible {
 .cs-home-concierge .cs-news-board.cs-news-board-editorial .career-news-track:not(.career-news-page) .career-news-preview-frame {
   position: relative;
   isolation: isolate;
-  background: linear-gradient(135deg, #203246 0%, #39597f 58%, #a3b5c6 100%);
+  background: var(--dr-accent, #23534a);
   border-radius: inherit;
 }
 
@@ -3594,11 +3582,7 @@ nav.gradient-bg .nav-item {
   inset: 0;
   border-radius: 2.6rem;
   background:
-    radial-gradient(circle at 0% 0%, rgba(59, 130, 246, 0.14), transparent 26%),
-    radial-gradient(circle at 100% 0%, rgba(124, 58, 237, 0.12), transparent 30%),
-    radial-gradient(circle at 50% 100%, rgba(13, 148, 136, 0.1), transparent 32%),
-    radial-gradient(circle at 100% 100%, rgba(234, 88, 12, 0.08), transparent 28%),
-    linear-gradient(180deg, rgba(250, 252, 255, 0.96) 0%, rgba(235, 242, 252, 0.93) 100%);
+    var(--dr-surface-soft, #f6f6f2);
   border: 1px solid rgba(53, 78, 104, 0.1);
   box-shadow: 0 28px 64px rgba(24, 39, 58, 0.08);
 }
@@ -3697,11 +3681,11 @@ nav.gradient-bg .nav-item {
 
 /* 分步主题：顶条、序号、标签与卡片底色（与默认蓝灰系区分） */
 .cs-home-concierge .cs-kimi-step-card.cs-kimi-step-card--assess::before {
-  background: linear-gradient(90deg, rgba(37, 99, 235, 0.95) 0%, rgba(14, 165, 233, 0.78) 100%);
+  background: var(--dr-accent, #23534a);
 }
 
 .cs-home-concierge .cs-kimi-step-card.cs-kimi-step-card--match::before {
-  background: linear-gradient(90deg, rgba(124, 58, 237, 0.92) 0%, rgba(168, 85, 247, 0.75) 100%);
+  background: var(--dr-accent, #23534a);
 }
 
 .cs-home-concierge .cs-kimi-step-card.cs-kimi-step-card--explore::before {
@@ -3714,15 +3698,13 @@ nav.gradient-bg .nav-item {
 
 .cs-home-concierge .cs-kimi-step-card.cs-kimi-step-card--assess {
   background:
-    radial-gradient(120% 90% at 100% 0%, rgba(37, 99, 235, 0.11), transparent 52%),
-    linear-gradient(180deg, rgba(249, 252, 255, 0.98) 0%, rgba(239, 246, 255, 0.94) 100%);
+    var(--dr-surface-soft, #f6f6f2);
   border-color: rgba(37, 99, 235, 0.14);
 }
 
 .cs-home-concierge .cs-kimi-step-card.cs-kimi-step-card--match {
   background:
-    radial-gradient(120% 90% at 0% 0%, rgba(124, 58, 237, 0.1), transparent 52%),
-    linear-gradient(180deg, rgba(252, 251, 255, 0.98) 0%, rgba(245, 243, 255, 0.94) 100%);
+    var(--dr-surface-soft, #f6f6f2);
   border-color: rgba(124, 58, 237, 0.14);
 }
 
@@ -3741,12 +3723,12 @@ nav.gradient-bg .nav-item {
 }
 
 .cs-kimi-step-card--assess .cs-kimi-step-num {
-  background: linear-gradient(145deg, #2563eb 0%, #1d4ed8 100%);
+  background: var(--dr-accent, #23534a);
   box-shadow: 0 12px 24px rgba(37, 99, 235, 0.22);
 }
 
 .cs-kimi-step-card--match .cs-kimi-step-num {
-  background: linear-gradient(145deg, #7c3aed 0%, #5b21b6 100%);
+  background: var(--dr-accent, #23534a);
   box-shadow: 0 12px 24px rgba(124, 58, 237, 0.22);
 }
 
@@ -3761,7 +3743,7 @@ nav.gradient-bg .nav-item {
 }
 
 .cs-kimi-journey-btn {
-  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 48%, #7c3aed 100%);
+  background: var(--dr-accent, #23534a);
   color: #fff;
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 16px 34px rgba(37, 99, 235, 0.22);
@@ -4032,7 +4014,7 @@ nav.gradient-bg .nav-item {
   height: 100%;
   width: 0%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #355b82, #14b8a6);
+  background: var(--dr-accent, #23534a);
   transition: width 0.45s ease;
 }
 
@@ -4136,8 +4118,7 @@ nav.gradient-bg .nav-item {
   border-radius: 2rem;
   overflow: hidden;
   background:
-    linear-gradient(160deg, rgba(235, 241, 248, 0.96), rgba(223, 233, 243, 0.88)),
-    linear-gradient(135deg, rgba(53, 91, 130, 0.1), rgba(20, 184, 166, 0.06));
+    var(--dr-surface-soft, #f6f6f2);
   border: 1px solid rgba(53, 78, 104, 0.08);
   box-shadow: 0 24px 56px rgba(15, 23, 42, 0.12);
 }
@@ -4147,8 +4128,7 @@ nav.gradient-bg .nav-item {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(180deg, rgba(244, 248, 252, 0.14), rgba(244, 248, 252, 0.7)),
-    radial-gradient(circle at top right, rgba(53, 91, 130, 0.16), transparent 32%);
+    var(--dr-surface-soft, #f6f6f2);
   z-index: 1;
   pointer-events: none;
 }
@@ -4158,7 +4138,7 @@ nav.gradient-bg .nav-item {
   inset: auto 18% 6% 18%;
   height: 9rem;
   border-radius: 999px;
-  background: radial-gradient(circle, rgba(53, 91, 130, 0.16), transparent 70%);
+  background: none;
   filter: blur(26px);
   z-index: 0;
   pointer-events: none;
@@ -4177,8 +4157,7 @@ nav.gradient-bg .nav-item {
 
 .cs-news-board.cs-news-board-editorial .career-news-background.is-empty {
   background:
-    radial-gradient(circle at top right, rgba(53, 91, 130, 0.18), transparent 26%),
-    linear-gradient(135deg, rgba(32, 50, 70, 0.86), rgba(107, 141, 175, 0.54));
+    var(--dr-ink, #232b28);
   filter: none;
   opacity: 1;
   transform: none;
@@ -4370,7 +4349,7 @@ nav.gradient-bg .nav-item {
   width: 100%;
   transform-origin: left center;
   transform: scaleX(0);
-  background: linear-gradient(90deg, #355b82, #5ea0a6);
+  background: var(--dr-accent, #23534a);
   transition: none;
 }
 
@@ -4594,7 +4573,7 @@ nav.gradient-bg .nav-item {
 .cs-news-board.cs-news-board-editorial .career-news-stage-glow {
   inset: auto 16% 8% 16%;
   height: 10rem;
-  background: radial-gradient(circle, rgba(53, 91, 130, 0.12), transparent 72%);
+  background: none;
   filter: blur(30px);
 }
 

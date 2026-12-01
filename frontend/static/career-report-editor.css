@@ -2,7 +2,7 @@
   position: fixed;
   inset: 0;
   z-index: 1250;
-  background: radial-gradient(circle at 20% 10%, rgba(59, 130, 246, 0.2), rgba(2, 6, 23, 0.9));
+  background: var(--dr-ink, #232b28);
   display: flex;
   align-items: stretch;
   justify-content: stretch;
@@ -105,7 +105,7 @@
   width: 32px;
   height: 32px;
   border-radius: 12px;
-  background: linear-gradient(135deg, #5b4dd6, #00a8e8);
+  background: var(--dr-accent, #23534a);
   display: grid;
   place-items: center;
   box-shadow: 0 4px 14px rgba(91, 77, 214, 0.25);
@@ -234,8 +234,7 @@
   min-width: 0;
   border-right: 1px solid rgba(214, 220, 232, 0.95);
   background:
-    radial-gradient(circle at top left, rgba(91, 77, 214, 0.08), transparent 34%),
-    linear-gradient(180deg, #fbfcff 0%, #f4f7fc 100%);
+    var(--dr-surface-soft, #f6f6f2);
   box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.84);
   display: flex;
   flex-direction: column;
@@ -386,7 +385,7 @@
 
 .version-toc-card:has(.report-editor-snapshot-item.active) .toc-radio {
   border-color: #43607e;
-  background: radial-gradient(circle at 50% 50%, rgba(67, 96, 126, 0.2) 0%, rgba(67, 96, 126, 0.2) 42%, transparent 43%);
+  background: radial-gradient(circle, #23534a 38%, transparent 42%);
 }
 
 .version-toc-card .report-editor-snapshot-item {
@@ -469,7 +468,7 @@
   right: 18px;
   bottom: 0;
   height: 1px;
-  background: linear-gradient(90deg, rgba(91, 77, 214, 0.16), rgba(91, 77, 214, 0.03));
+  background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .report-editor-nav-rail-head .uc-section-kicker {
@@ -528,7 +527,7 @@
   width: 7px;
   height: 7px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #5b4dd6, #7ec9ff);
+  background: var(--dr-accent, #23534a);
   box-shadow: 0 0 0 4px rgba(91, 77, 214, 0.08);
 }
 
@@ -614,7 +613,7 @@
   height: 100%;
   width: 0%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #5b4dd6, #00a8e8);
+  background: var(--dr-accent, #23534a);
   transition: width 0.5s ease;
 }
 
@@ -820,19 +819,19 @@
 }
 
 .report-editor-quick-btn[data-quick-action="concise"] .report-editor-quick-ico-wrap {
-  background: linear-gradient(145deg, rgba(251, 207, 232, 0.65), rgba(244, 114, 182, 0.2));
+  background: var(--dr-surface-soft, #f6f6f2);
   color: #be185d;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 
 .report-editor-quick-btn[data-quick-action="bullets"] .report-editor-quick-ico-wrap {
-  background: linear-gradient(145deg, rgba(254, 215, 170, 0.75), rgba(251, 146, 60, 0.22));
+  background: var(--dr-surface-soft, #f6f6f2);
   color: #c2410c;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 
 .report-editor-quick-btn[data-quick-action="evidence"] .report-editor-quick-ico-wrap {
-  background: linear-gradient(145deg, rgba(167, 243, 208, 0.55), rgba(45, 212, 191, 0.2));
+  background: var(--dr-surface-soft, #f6f6f2);
   color: #0f766e;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
@@ -861,7 +860,7 @@
   height: 40px;
   border-radius: 999px;
   border: none;
-  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  background: var(--dr-accent, #23534a);
   color: #ffffff;
   cursor: pointer;
   display: grid;
@@ -938,7 +937,7 @@
 
 .report-editor-chat-row--assistant .report-editor-chat-avatar {
   border-radius: 8px;
-  background: linear-gradient(145deg, #1e3a5f 0%, #2a4d6e 100%);
+  background: var(--dr-ink, #232b28);
   color: #ffffff;
   border-color: rgba(30, 58, 95, 0.45);
 }
@@ -2225,7 +2224,7 @@
 #reportEditorOverlay .report-editor-version-card:has(.report-editor-snapshot-item.active) .re-toc-radio,
 #reportEditorOverlay .report-editor-section-item.active .re-toc-radio {
   border-color: var(--re-gold);
-  background: radial-gradient(circle at 50% 50%, rgba(67, 96, 126, 0.22) 0%, rgba(67, 96, 126, 0.22) 42%, transparent 43%);
+  background: radial-gradient(circle, #23534a 38%, transparent 42%);
 }
 
 .report-editor-toc-wrap {
@@ -2249,7 +2248,7 @@
   top: 10px;
   bottom: 10px;
   width: 1px;
-  background: linear-gradient(180deg, rgba(130, 148, 196, 0.32), rgba(130, 148, 196, 0.04));
+  background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .report-editor-toc-wrap .cr-md-toc-row {
@@ -3161,10 +3160,7 @@ html.career-report-polish-page #reportEditorOverlay {
 
 html.career-report-polish-page #reportEditorOverlay.report-editor-overlay {
   background:
-    radial-gradient(ellipse 120% 90% at 8% -5%, rgba(255, 255, 255, 0.92) 0%, transparent 58%),
-    radial-gradient(ellipse 85% 65% at 92% 8%, rgba(186, 220, 214, 0.38) 0%, transparent 55%),
-    radial-gradient(ellipse 75% 60% at 35% 105%, rgba(67, 96, 126, 0.09) 0%, transparent 58%),
-    linear-gradient(168deg, #e4f0f1 0%, #e9f4f4 38%, #f2f8f9 72%, #fafdfd 100%);
+    var(--dr-surface-soft, #f6f6f2);
 }
 
 html.career-report-polish-page #reportEditorOverlay::before {
@@ -3190,12 +3186,12 @@ html.career-report-polish-page #reportEditorOverlay .report-editor-topbar {
 }
 
 html.career-report-polish-page #reportEditorOverlay .report-editor-topbar::after {
-  background: linear-gradient(90deg, transparent, rgba(91, 116, 144, 0.45), transparent);
+  background: var(--dr-surface-soft, #f6f6f2);
   opacity: 0.55;
 }
 
 html.career-report-polish-page #reportEditorOverlay .report-editor-topbar-icon {
-  background: linear-gradient(145deg, #5b7490, #43607e);
+  background: var(--dr-accent, #23534a);
   box-shadow: 0 4px 18px rgba(67, 96, 126, 0.32);
 }
 
@@ -3212,7 +3208,7 @@ html.career-report-polish-page #reportEditorOverlay .report-editor-nav-rail-head
 }
 
 html.career-report-polish-page #reportEditorOverlay .report-editor-nav-rail-head::after {
-  background: linear-gradient(90deg, rgba(67, 96, 126, 0.18), rgba(67, 96, 126, 0.04));
+  background: var(--dr-surface-soft, #f6f6f2);
 }
 
 html.career-report-polish-page #reportEditorOverlay .report-editor-nav-group {

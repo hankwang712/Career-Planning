@@ -3,7 +3,7 @@
         }
         
         .gradient-bg {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: var(--dr-accent, #23534a);
         }
         
         /* 岗位详情弹窗头部 - 使用 #356994 */
@@ -13,7 +13,7 @@
         }
         
         .gradient-text {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: var(--dr-accent, #23534a);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
             background-clip: text;
@@ -113,7 +113,7 @@
         }
         
         .step-indicator.active {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: var(--dr-accent, #23534a);
             color: white;
             transform: scale(1.1);
         }
@@ -186,10 +186,7 @@
 
 body.bg-gray-50 {
     background:
-        radial-gradient(ellipse 75vw 38vh at 6% -4%, rgba(186, 230, 253, 0.2), transparent 58%),
-        radial-gradient(ellipse 70vw 36vh at 96% 6%, rgba(165, 243, 252, 0.14), transparent 56%),
-        radial-gradient(ellipse 55vw 45vh at 50% 102%, rgba(203, 213, 225, 0.35), transparent 62%),
-        linear-gradient(180deg, #f4f7fb 0%, #f1f5f9 45%, #eef2f7 100%);
+        var(--dr-surface-soft, #f6f6f2);
     color: var(--ink-1);
 }
 
@@ -328,10 +325,7 @@ body.auth-checking #startupScreen {
     overflow: auto;
     padding: clamp(1rem, 2vw, 1.75rem);
     background:
-        radial-gradient(720px 420px at 0% 0%, rgba(138, 183, 214, 0.26), transparent 60%),
-        radial-gradient(760px 460px at 100% 0%, rgba(87, 138, 197, 0.16), transparent 58%),
-        radial-gradient(680px 380px at 50% 100%, rgba(226, 239, 245, 0.92), transparent 64%),
-        linear-gradient(180deg, #f7fbfc 0%, #ebf3f7 100%);
+        var(--dr-surface-soft, #f6f6f2);
 }
 
 .startup-layout {
@@ -371,7 +365,7 @@ body.auth-checking #startupScreen {
     display: grid;
     place-items: center;
     color: #fff;
-    background: linear-gradient(135deg, #2d4e73 0%, #d97a43 100%);
+    background: var(--dr-accent, #23534a);
     box-shadow: 0 16px 28px rgba(53, 91, 130, 0.22);
 }
 
@@ -382,7 +376,7 @@ body.auth-checking #startupScreen {
     width: 2.35rem;
     height: 2.35rem;
     border-radius: 10px;
-    background: linear-gradient(135deg, #2d4e73 0%, #49729b 58%, #d97a43 100%);
+    background: var(--dr-accent, #23534a);
     color: #ffffff;
     box-shadow: 0 8px 18px rgba(45, 78, 115, 0.18);
 }
@@ -550,7 +544,7 @@ body.auth-checking #startupScreen {
 
 .startup-primary-cta {
     color: #fff;
-    background: linear-gradient(135deg, #2d4e73 0%, #d97a43 100%);
+    background: var(--dr-accent, #23534a);
     box-shadow: 0 18px 36px rgba(53, 91, 130, 0.24);
 }
 
@@ -642,7 +636,7 @@ body.auth-checking #startupScreen {
     width: 0.55rem;
     height: 0.55rem;
     border-radius: 999px;
-    background: linear-gradient(135deg, #2f6ea6 0%, #8eb8dc 100%);
+    background: var(--dr-accent, #23534a);
     flex-shrink: 0;
 }
 
@@ -656,8 +650,7 @@ body.auth-checking #startupScreen {
     gap: 1rem;
     padding: 1.2rem;
     background:
-        radial-gradient(circle at top right, rgba(110, 154, 197, 0.16), transparent 26%),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(236, 244, 248, 0.94) 100%);
+        var(--dr-surface-soft, #f6f6f2);
 }
 
 .startup-visual-copy {
@@ -813,7 +806,7 @@ body.auth-checking #startupScreen {
     font-size: 0.94rem;
     font-weight: 700;
     color: #fff;
-    background: linear-gradient(135deg, #2f6ea6 0%, #4c89c6 100%);
+    background: var(--dr-accent, #23534a);
     cursor: pointer;
     transition: transform 180ms ease, box-shadow 180ms ease;
 }
@@ -1052,7 +1045,7 @@ body.auth-checking #startupScreen {
     width: 9px;
     height: 9px;
     border-radius: 999px;
-    background: linear-gradient(145deg, #0ea5e9, #2563eb);
+    background: var(--dr-accent, #23534a);
     box-shadow: 0 0 0 4px rgba(14, 165, 233, 0.15);
     flex-shrink: 0;
 }
@@ -1144,7 +1137,7 @@ body.auth-checking #startupScreen {
     width: 40px;
     height: 40px;
     border: 3px solid #e5e7eb;
-    border-top-color: #7c3aed;
+    border-top-color: var(--dr-accent, #23534a);
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
 }
@@ -1180,8 +1173,8 @@ body.auth-checking #startupScreen {
 
 .career-inline-btn {
     border: 1px solid rgba(99, 102, 241, 0.18);
-    background: #eef2ff;
-    color: #4338ca;
+    background: var(--dr-surface-soft, #f6f6f2);
+    color: var(--dr-accent, #23534a);
     padding: 0.75rem 1rem;
     border-radius: 0.85rem;
     font-size: 0.9rem;
@@ -1190,7 +1183,7 @@ body.auth-checking #startupScreen {
 }
 
 .career-inline-btn:hover {
-    background: #e0e7ff;
+    background: var(--dr-surface-soft, #f6f6f2);
     transform: translateY(-1px);
 }
 
@@ -1230,7 +1223,7 @@ body.auth-checking #startupScreen {
     height: 22rem;
     top: -8rem;
     right: -6rem;
-    background: radial-gradient(circle, rgba(56, 189, 248, 0.45) 0%, transparent 68%);
+    background: none;
 }
 
 #profileFlowStep3 .profile-ci-hero-glow-b {
@@ -1238,7 +1231,7 @@ body.auth-checking #startupScreen {
     height: 16rem;
     bottom: -6rem;
     left: -4rem;
-    background: radial-gradient(circle, rgba(129, 140, 248, 0.4) 0%, transparent 70%);
+    background: none;
 }
 
 #profileFlowStep3 .profile-ci-hero-inner {
@@ -1304,7 +1297,7 @@ body.auth-checking #startupScreen {
     font-size: 0.9rem;
     font-weight: 700;
     color: #0c4a6e;
-    background: linear-gradient(180deg, #fff 0%, #e0f2fe 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
     box-shadow:
         0 1px 0 rgba(255, 255, 255, 0.85) inset,
         0 10px 28px rgba(8, 47, 73, 0.35);
@@ -1486,7 +1479,7 @@ body.auth-checking #startupScreen {
     position: absolute;
     inset: 0 auto 0 0;
     border-radius: inherit;
-    background: linear-gradient(90deg, #f8fafc, #c4b5fd, #f9a8d4);
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .career-progress-sub {
@@ -1509,7 +1502,7 @@ body.auth-checking #startupScreen {
     display: block;
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, #38bdf8, #818cf8);
+    background: var(--dr-accent, #23534a);
 }
 
 .career-progress-item.is-saturated {
@@ -1587,8 +1580,8 @@ body.auth-checking #startupScreen {
     font-weight: 800;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: #4338ca;
-    background: linear-gradient(135deg, #eef2ff, #e0e7ff);
+    color: var(--dr-accent, #23534a);
+    background: var(--dr-surface-soft, #f6f6f2);
     border: 1px solid rgba(99, 102, 241, 0.28);
     border-radius: 0.5rem;
     padding: 0.28rem 0.55rem;
@@ -1641,7 +1634,7 @@ body.auth-checking #startupScreen {
     height: 2.45rem;
     border-radius: 0.75rem;
     flex-shrink: 0;
-    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 55%, #a855f7 100%);
+    background: var(--dr-accent, #23534a);
     box-shadow: 0 6px 16px rgba(99, 102, 241, 0.28);
 }
 
@@ -1752,12 +1745,12 @@ body.auth-checking #startupScreen {
     align-self: stretch;
     min-height: 1.35rem;
     border-radius: 999px;
-    background: linear-gradient(180deg, #6366f1, #8b5cf6);
+    background: var(--dr-accent, #23534a);
     flex-shrink: 0;
 }
 
 .career-engine-evidence-card--ability .career-engine-card-head-mark {
-    background: linear-gradient(180deg, #0ea5e9, #38bdf8);
+    background: var(--dr-accent, #23534a);
 }
 
 .career-engine-evidence-card--risk .career-engine-card-head-mark {
@@ -1765,7 +1758,7 @@ body.auth-checking #startupScreen {
 }
 
 .career-engine-evidence-card--default .career-engine-card-head-mark {
-    background: linear-gradient(180deg, #94a3b8, #cbd5e1);
+    background: var(--dr-accent, #23534a);
 }
 
 .career-engine-card-title {
@@ -1806,13 +1799,13 @@ body.auth-checking #startupScreen {
     height: 0.38rem;
     margin-top: 0.42rem;
     border-radius: 50%;
-    background: linear-gradient(135deg, #6366f1, #8b5cf6);
+    background: var(--dr-accent, #23534a);
     flex-shrink: 0;
     box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12);
 }
 
 .career-engine-evidence-card--ability .career-engine-bullet-dot {
-    background: linear-gradient(135deg, #0ea5e9, #38bdf8);
+    background: var(--dr-accent, #23534a);
     box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.12);
 }
 
@@ -1862,7 +1855,7 @@ body.auth-checking #startupScreen {
 }
 
 .career-tag-primary {
-    background: #ede9fe;
+    background: var(--dr-surface-soft, #f6f6f2);
     color: #6d28d9;
 }
 
@@ -1936,7 +1929,7 @@ body.auth-checking #startupScreen {
 .career-dimension-fill {
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, #6366f1, #8b5cf6, #d946ef);
+    background: var(--dr-accent, #23534a);
 }
 
 .career-dimension-evidence {
@@ -1960,7 +1953,7 @@ body.auth-checking #startupScreen {
     border-radius: 999px;
     margin-top: 0.45rem;
     flex-shrink: 0;
-    background: linear-gradient(135deg, #6366f1, #8b5cf6);
+    background: var(--dr-accent, #23534a);
 }
 
 /* 职业访谈：全屏固定工作台（引导可折叠，对话区独立滚动） */
@@ -2062,7 +2055,7 @@ body.career-interview-open {
 
 .career-interview-side {
     padding: 1.4rem;
-    background: linear-gradient(180deg, #eef2ff 0%, #f8fafc 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
     border-right: 1px solid rgba(148, 163, 184, 0.18);
     display: flex;
     flex-direction: column;
@@ -2076,7 +2069,7 @@ body.career-interview-open {
     font-weight: 700;
     letter-spacing: 0.16em;
     text-transform: uppercase;
-    color: #6366f1;
+    color: var(--dr-accent, #23534a);
 }
 
 .career-interview-side-head,
@@ -2143,7 +2136,7 @@ body.career-interview-open {
 
 .career-voice-icon-btn:hover:not(:disabled) {
     border-color: rgba(99, 102, 241, 0.55);
-    color: #4338ca;
+    color: var(--dr-accent, #23534a);
     background: rgba(238, 242, 255, 0.96);
     box-shadow: 0 6px 14px rgba(79, 70, 229, 0.1);
 }
@@ -2212,7 +2205,7 @@ body.career-interview-open {
 }
 
 .career-primary-btn {
-    background: linear-gradient(135deg, #4f46e5, #7c3aed);
+    background: var(--dr-accent, #23534a);
     color: #fff;
     border: none;
 }
@@ -2393,7 +2386,7 @@ body.career-interview-open {
     flex-direction: column;
     gap: 0.15rem;
     font-size: 0.78rem;
-    color: #6366f1;
+    color: var(--dr-accent, #23534a);
 }
 
 .career-chat-dimension-title strong {
@@ -2404,7 +2397,7 @@ body.career-interview-open {
 .career-chat-dimension-meta {
     font-size: 0.82rem;
     font-weight: 700;
-    color: #4338ca;
+    color: var(--dr-accent, #23534a);
 }
 
 .career-chat-topic-dots {
@@ -2418,14 +2411,14 @@ body.career-interview-open {
     padding: 0.25rem 0.6rem;
     border-radius: 9999px;
     background: rgba(99, 102, 241, 0.1);
-    color: #6366f1;
+    color: var(--dr-accent, #23534a);
     border: 1px solid rgba(99, 102, 241, 0.2);
     transition: all 0.2s;
 }
 
 .career-chat-topic-dot.active {
     background: rgba(99, 102, 241, 0.2);
-    color: #4338ca;
+    color: var(--dr-accent, #23534a);
     font-weight: 600;
     border-color: rgba(99, 102, 241, 0.4);
 }
@@ -2477,7 +2470,7 @@ body.career-interview-open {
 }
 
 .career-chat-bubble.user {
-    background: linear-gradient(135deg, #4f46e5, #7c3aed);
+    background: var(--dr-accent, #23534a);
     color: #fff;
 }
 
@@ -2509,7 +2502,7 @@ body.career-interview-open {
 }
 
 .career-interview-side .career-progress-item.active {
-    background: linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(237, 233, 254, 0.88));
+    background: var(--dr-surface-soft, #f6f6f2);
     border-color: rgba(129, 140, 248, 0.34);
 }
 
@@ -2522,7 +2515,7 @@ body.career-interview-open {
 }
 
 .career-interview-side .career-progress-fill {
-    background: linear-gradient(90deg, #4f46e5, #8b5cf6);
+    background: var(--dr-accent, #23534a);
 }
 
 .career-side-panel-spotlight {
@@ -2544,7 +2537,7 @@ body.career-interview-open {
     font-weight: 700;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: #6366f1;
+    color: var(--dr-accent, #23534a);
 }
 
 .career-interview-focus-row strong {
@@ -2561,7 +2554,7 @@ body.career-interview-open {
 
 .career-focus-progress strong {
     font-size: 1.45rem;
-    color: #4338ca;
+    color: var(--dr-accent, #23534a);
 }
 
 .career-interview-method-list {
@@ -2584,7 +2577,7 @@ body.career-interview-open {
     align-items: center;
     justify-content: center;
     background: rgba(99, 102, 241, 0.1);
-    color: #4f46e5;
+    color: var(--dr-accent, #23534a);
     font-size: 0.78rem;
     font-weight: 800;
 }
@@ -2623,8 +2616,7 @@ body.career-interview-open {
 .career-interview-playbook {
     padding: 1.15rem;
     background:
-        radial-gradient(circle at top right, rgba(224, 231, 255, 0.78), transparent 26%),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 250, 252, 0.98));
+        var(--dr-surface-soft, #f6f6f2);
 }
 
 .career-interview-playbook-head {
@@ -2691,7 +2683,7 @@ body.career-interview-open {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: linear-gradient(135deg, #2563eb, #4f46e5);
+    background: var(--dr-accent, #23534a);
     color: #ffffff;
     font-size: 0.82rem;
     font-weight: 800;
@@ -2741,7 +2733,7 @@ body.career-interview-open {
     padding: 0.18rem 0.62rem;
     border-radius: 999px;
     background: rgba(79, 70, 229, 0.08);
-    color: #4f46e5;
+    color: var(--dr-accent, #23534a);
     font-size: 0.72rem;
     font-weight: 700;
     letter-spacing: 0.06em;
@@ -2789,7 +2781,7 @@ body.career-interview-open {
     transform: translateY(-1px);
     border-color: rgba(99, 102, 241, 0.28);
     box-shadow: 0 16px 24px rgba(79, 70, 229, 0.08);
-    background: linear-gradient(180deg, #ffffff 0%, #eef2ff 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .career-scene-title {
@@ -2953,9 +2945,7 @@ body.career-interview-open {
     padding: 1.4rem;
     border-radius: 1.5rem;
     background:
-        radial-gradient(circle at top right, rgba(251, 191, 36, 0.18), transparent 34%),
-        radial-gradient(circle at bottom left, rgba(14, 165, 233, 0.14), transparent 28%),
-        linear-gradient(135deg, #0f172a 0%, #1e293b 42%, #0f766e 100%);
+        var(--dr-ink, #232b28);
     color: #f8fafc;
     box-shadow: 0 22px 42px rgba(15, 23, 42, 0.18);
 }
@@ -3083,8 +3073,7 @@ body.career-interview-open {
     border-radius: 1.1rem;
     border: 1px solid rgba(148, 163, 184, 0.16);
     background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 250, 252, 0.96)),
-        linear-gradient(135deg, rgba(59, 130, 246, 0.08), rgba(15, 118, 110, 0.06));
+        var(--dr-surface-soft, #f6f6f2);
     box-shadow: 0 12px 24px rgba(15, 23, 42, 0.05);
 }
 
@@ -3102,26 +3091,22 @@ body.career-interview-open {
 
 .assessment-extended-card.accent-deep {
     background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(241, 245, 249, 0.96)),
-        linear-gradient(135deg, rgba(29, 78, 216, 0.08), rgba(15, 118, 110, 0.08));
+        var(--dr-surface-soft, #f6f6f2);
 }
 
 .assessment-extended-card.accent-friends {
     background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(255, 247, 237, 0.94)),
-        linear-gradient(135deg, rgba(249, 115, 22, 0.08), rgba(236, 72, 153, 0.05));
+        var(--dr-surface-soft, #f6f6f2);
 }
 
 .assessment-extended-card.accent-insideout {
     background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(239, 246, 255, 0.94)),
-        linear-gradient(135deg, rgba(56, 189, 248, 0.08), rgba(167, 139, 250, 0.08));
+        var(--dr-surface-soft, #f6f6f2);
 }
 
 .assessment-extended-card.accent-sbti {
     background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(250, 245, 255, 0.94)),
-        linear-gradient(135deg, rgba(139, 92, 246, 0.1), rgba(79, 70, 229, 0.06));
+        var(--dr-surface-soft, #f6f6f2);
 }
 
 .assessment-extended-card-head {
@@ -3181,7 +3166,7 @@ body.career-interview-open {
 }
 
 .assessment-extended-card.accent-sbti .assessment-extended-icon {
-    color: #7c3aed;
+    color: var(--dr-accent, #23534a);
     background: rgba(245, 243, 255, 0.98);
 }
 
@@ -3430,7 +3415,7 @@ body.career-interview-open {
     min-width: 92px;
     padding: 0.55rem 0.95rem;
     border-radius: 0.95rem;
-    background: linear-gradient(135deg, #1d4ed8, #0f766e);
+    background: var(--dr-ink, #232b28);
     color: #fff;
     font-size: 1.25rem;
     font-weight: 800;
@@ -3438,11 +3423,11 @@ body.career-interview-open {
 }
 
 .assessment-type-badge.subtle {
-    background: linear-gradient(135deg, #475569, #94a3b8);
+    background: var(--dr-accent, #23534a);
 }
 
 .assessment-type-badge.secondary {
-    background: linear-gradient(135deg, #7c3aed, #f97316);
+    background: var(--dr-accent, #23534a);
 }
 
 .assessment-confidence-text {
@@ -3491,7 +3476,7 @@ body.career-interview-open {
 .assessment-dimension-fill {
     height: 100%;
     border-radius: 999px;
-    background: linear-gradient(90deg, #2563eb, #06b6d4);
+    background: var(--dr-accent, #23534a);
 }
 
 .assessment-tag-row {
@@ -3512,8 +3497,8 @@ body.career-interview-open {
 }
 
 .assessment-tag.accent {
-    background: #f5f3ff;
-    color: #7c3aed;
+    background: var(--dr-surface-soft, #f6f6f2);
+    color: var(--dr-accent, #23534a);
 }
 
 .assessment-tag.warm {
@@ -3528,14 +3513,13 @@ body.career-interview-open {
     align-items: center;
     padding: 0.9rem 1rem;
     border-radius: 1rem;
-    background: linear-gradient(135deg, rgba(254, 240, 138, 0.22), rgba(251, 191, 36, 0.14));
+    background: var(--dr-surface-soft, #f6f6f2);
     border: 1px solid rgba(245, 158, 11, 0.22);
 }
 
 .resume-summary-panel {
     background:
-        radial-gradient(circle at top right, rgba(125, 211, 252, 0.26), transparent 34%),
-        linear-gradient(145deg, rgba(248, 250, 252, 0.98), rgba(239, 246, 255, 0.95));
+        var(--dr-surface-soft, #f6f6f2);
     box-shadow: 0 18px 40px rgba(15, 23, 42, 0.06);
 }
 
@@ -3624,8 +3608,7 @@ body.career-interview-open {
     border-radius: 1.4rem;
     border: 1px solid rgba(125, 211, 252, 0.26);
     background:
-        radial-gradient(circle at top left, rgba(186, 230, 253, 0.75), transparent 28%),
-        linear-gradient(155deg, rgba(241, 245, 249, 0.94), rgba(236, 254, 255, 0.96));
+        var(--dr-surface-soft, #f6f6f2);
 }
 
 .resume-analysis-hero-top,
@@ -3720,7 +3703,7 @@ body.career-interview-open {
 
 .resume-score-card.emerald::before { background: #10b981; }
 .resume-score-card.amber::before { background: #f59e0b; }
-.resume-score-card.indigo::before { background: #6366f1; }
+.resume-score-card.indigo::before { background: var(--dr-accent, #23534a); }
 .resume-score-card.rose::before { background: #f43f5e; }
 
 .resume-score-value {
@@ -3742,12 +3725,12 @@ body.career-interview-open {
 .resume-score-fill {
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, #38bdf8, #0ea5e9);
+    background: var(--dr-accent, #23534a);
 }
 
 .resume-score-card.emerald .resume-score-fill { background: linear-gradient(90deg, #34d399, #10b981); }
 .resume-score-card.amber .resume-score-fill { background: linear-gradient(90deg, #fbbf24, #f59e0b); }
-.resume-score-card.indigo .resume-score-fill { background: linear-gradient(90deg, #818cf8, #6366f1); }
+.resume-score-card.indigo .resume-score-fill { background: var(--dr-accent, #23534a); }
 .resume-score-card.rose .resume-score-fill { background: linear-gradient(90deg, #fb7185, #f43f5e); }
 
 .resume-score-note {
@@ -3774,15 +3757,15 @@ body.career-interview-open {
 }
 
 .resume-insight-card.focus {
-    background: linear-gradient(160deg, rgba(239, 246, 255, 0.96), rgba(224, 242, 254, 0.82));
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .resume-insight-card.calm {
-    background: linear-gradient(160deg, rgba(240, 253, 250, 0.96), rgba(207, 250, 254, 0.82));
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .resume-insight-card.warm {
-    background: linear-gradient(160deg, rgba(255, 251, 235, 0.96), rgba(254, 243, 199, 0.88));
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .resume-insight-confidence,
@@ -3838,7 +3821,7 @@ body.career-interview-open {
 }
 
 .resume-evidence-card.signal {
-    background: linear-gradient(150deg, rgba(236, 253, 245, 0.96), rgba(204, 251, 241, 0.86));
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .resume-evidence-card.risk {
@@ -3949,7 +3932,7 @@ body.career-interview-open {
     gap: 0.7rem;
     padding: 0.9rem 1rem;
     border-radius: 1rem;
-    background: linear-gradient(135deg, rgba(224, 231, 255, 0.62), rgba(240, 249, 255, 0.86));
+    background: var(--dr-surface-soft, #f6f6f2);
     border: 1px solid rgba(96, 165, 250, 0.2);
 }
 
@@ -4423,7 +4406,7 @@ body.career-interview-open {
 
 .assessment-pole-chip.b .assessment-pole-label {
     background: rgba(124, 58, 237, 0.12);
-    color: #7c3aed;
+    color: var(--dr-accent, #23534a);
 }
 
 .assessment-option-grid {
@@ -4464,7 +4447,7 @@ body.career-interview-open {
 
 .assessment-option-card.dynamic.active.a {
     border-color: rgba(37, 99, 235, 0.36);
-    background: linear-gradient(135deg, rgba(219, 234, 254, 0.92), rgba(248, 250, 252, 0.98));
+    background: var(--dr-surface-soft, #f6f6f2);
     box-shadow: 0 14px 24px rgba(37, 99, 235, 0.12);
 }
 
@@ -5184,11 +5167,11 @@ body.career-interview-open {
 .resume-progress-fill {
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, #98a2b3, #667085);
+    background: var(--dr-accent, #23534a);
 }
 
 .resume-progress-fill.brand {
-    background: linear-gradient(90deg, #60a5fa, #1677ff);
+    background: var(--dr-accent, #23534a);
 }
 
 .resume-workbench .assessment-tag-row {
@@ -5390,7 +5373,7 @@ body.career-interview-open {
 .resume-score-fill {
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, #60a5fa, #1677ff);
+    background: var(--dr-accent, #23534a);
 }
 
 .resume-score-note {
@@ -5739,7 +5722,7 @@ body.career-interview-open {
 
 .profile-flow-step.is-active {
     border-color: rgba(79, 70, 229, 0.18);
-    background: linear-gradient(180deg, #ffffff 0%, #f5f3ff 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
     box-shadow: 0 18px 36px rgba(79, 70, 229, 0.12);
 }
 
@@ -5897,7 +5880,7 @@ body.career-interview-open {
 
 .resume-status-card.emphasis {
     border-color: #c7d2fe;
-    background: linear-gradient(180deg, #ffffff 0%, #eef2ff 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .resume-status-label,
@@ -5987,7 +5970,7 @@ body.career-interview-open {
     height: 4px;
     margin: -1.5rem -1.5rem 1.2rem;
     width: calc(100% + 3rem);
-    background: linear-gradient(90deg, var(--resume-brand) 0%, #818cf8 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .resume-summary-text {
@@ -6037,7 +6020,7 @@ body.career-interview-open {
 }
 
 .resume-job-assist-panel.empty {
-    background: linear-gradient(135deg, rgba(79, 70, 229, 0.05) 0%, #ffffff 48%, rgba(99, 102, 241, 0.03) 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .resume-job-assist-head {
@@ -6172,11 +6155,11 @@ body.career-interview-open {
 }
 
 .resume-progress-fill {
-    background: linear-gradient(90deg, #c0c7d4 0%, #98a2b3 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .resume-progress-fill.brand {
-    background: linear-gradient(90deg, var(--resume-brand) 0%, #818cf8 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .resume-workbench .career-tag,
@@ -6220,7 +6203,7 @@ body.career-interview-open {
     padding: 1.35rem 1.5rem;
     border-radius: 1.25rem;
     border: 1px solid #c7d2fe;
-    background: linear-gradient(135deg, rgba(79, 70, 229, 0.08) 0%, rgba(99, 102, 241, 0.04) 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .resume-analysis-title {
@@ -6267,7 +6250,7 @@ body.career-interview-open {
     inset: 0 auto auto 0;
     width: 100%;
     height: 1px;
-    background: linear-gradient(90deg, rgba(79, 70, 229, 0.22), rgba(129, 140, 248, 0));
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .resume-bento-span-4 {
@@ -6334,7 +6317,7 @@ body.career-interview-open {
 }
 
 .resume-score-chip.brand {
-    background: #eef2ff;
+    background: var(--dr-surface-soft, #f6f6f2);
     border-color: #c7d2fe;
 }
 
@@ -6717,7 +6700,7 @@ body.career-interview-open {
     padding: 1.05rem 1.05rem 1rem;
     border-radius: 1.2rem;
     border: 1px solid rgba(203, 213, 225, 0.92);
-    background: linear-gradient(145deg, var(--stack-soft) 0%, #ffffff 34%, #ffffff 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
     box-shadow: 0 16px 36px rgba(15, 23, 42, 0.08);
     overflow: hidden;
     cursor: pointer;
@@ -6741,7 +6724,7 @@ body.career-interview-open {
     width: 8rem;
     height: 8rem;
     border-radius: 999px;
-    background: radial-gradient(circle, var(--stack-soft) 0%, rgba(255, 255, 255, 0) 72%);
+    background: var(--dr-surface-soft, #f6f6f2);
     pointer-events: none;
 }
 
@@ -7097,7 +7080,7 @@ body.career-interview-open {
     width: 1.7rem;
     height: 1.7rem;
     border-radius: 999px;
-    background: #eef2ff;
+    background: var(--dr-surface-soft, #f6f6f2);
     color: #3156d3;
     font-size: 0.72rem;
 }
@@ -7108,9 +7091,7 @@ body.career-interview-open {
     z-index: 120;
     padding: 0.9rem;
     background:
-        radial-gradient(circle at top left, rgba(59, 130, 246, 0.18), rgba(255, 255, 255, 0) 32%),
-        radial-gradient(circle at top right, rgba(147, 51, 234, 0.16), rgba(255, 255, 255, 0) 28%),
-        rgba(15, 23, 42, 0.34);
+        var(--dr-ink, #232b28);
     backdrop-filter: blur(18px);
 }
 
@@ -7140,7 +7121,7 @@ body.career-interview-open {
     padding: 1.1rem 1.4rem 1.2rem;
     border-bottom: 1px solid rgba(224, 231, 255, 0.9);
     background:
-        linear-gradient(90deg, rgba(15, 76, 176, 1) 0%, rgba(67, 56, 202, 1) 52%, rgba(147, 51, 234, 0.98) 100%);
+        var(--dr-accent, #23534a);
 }
 
 .resume-report-modal-eyebrow {
@@ -7215,7 +7196,7 @@ body.career-interview-open {
 }
 
 .resume-report-side-card.primary {
-    background: linear-gradient(145deg, rgba(37, 99, 235, 0.12) 0%, rgba(255, 255, 255, 0.96) 40%, rgba(248, 250, 252, 0.98) 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
     border-color: #cddafe;
 }
 
@@ -7306,7 +7287,7 @@ body.career-interview-open {
 
 .resume-report-outline-btn.active {
     border-color: #98b4ff;
-    background: linear-gradient(135deg, rgba(37, 99, 235, 0.12) 0%, #ffffff 55%, #f9fbff 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
     box-shadow: 0 14px 28px rgba(49, 86, 211, 0.12);
 }
 
@@ -7317,7 +7298,7 @@ body.career-interview-open {
     width: 1.9rem;
     height: 1.9rem;
     border-radius: 999px;
-    background: #eef2ff;
+    background: var(--dr-surface-soft, #f6f6f2);
     color: #3156d3;
     font-size: 0.72rem;
     font-weight: 700;
@@ -7349,7 +7330,7 @@ body.career-interview-open {
 
 .resume-report-side-tag.accent {
     border-color: #c7d2fe;
-    background: #eef2ff;
+    background: var(--dr-surface-soft, #f6f6f2);
     color: #3156d3;
 }
 
@@ -7383,7 +7364,7 @@ body.career-interview-open {
     border-radius: 1.45rem;
     border: 1px solid rgba(180, 198, 255, 0.92);
     background:
-        linear-gradient(135deg, rgba(37, 99, 235, 0.09) 0%, rgba(255, 255, 255, 0.98) 46%, rgba(147, 51, 234, 0.08) 100%);
+        var(--dr-surface-soft, #f6f6f2);
     box-shadow: 0 18px 36px rgba(37, 99, 235, 0.08);
 }
 
@@ -7445,11 +7426,11 @@ body.career-interview-open {
     inset: 0 auto auto 0;
     width: 100%;
     height: 0.22rem;
-    background: linear-gradient(90deg, #0ea5e9 0%, #4f46e5 100%);
+    background: var(--dr-accent, #23534a);
 }
 
 .resume-report-hero-metric.warm::before {
-    background: linear-gradient(90deg, #10b981 0%, #0ea5e9 100%);
+    background: var(--dr-accent, #23534a);
 }
 
 .resume-report-hero-metric.danger::before {
@@ -7457,7 +7438,7 @@ body.career-interview-open {
 }
 
 .resume-report-hero-metric.positive::before {
-    background: linear-gradient(90deg, #7c3aed 0%, #ec4899 100%);
+    background: var(--dr-accent, #23534a);
 }
 
 .resume-report-hero-metric p {
@@ -7488,11 +7469,11 @@ body.career-interview-open {
     display: block;
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, #0ea5e9 0%, #4f46e5 100%);
+    background: var(--dr-accent, #23534a);
 }
 
 .resume-report-hero-metric.warm .resume-report-hero-metric-bar span {
-    background: linear-gradient(90deg, #10b981 0%, #0ea5e9 100%);
+    background: var(--dr-accent, #23534a);
 }
 
 .resume-report-hero-metric.danger .resume-report-hero-metric-bar span {
@@ -7500,7 +7481,7 @@ body.career-interview-open {
 }
 
 .resume-report-hero-metric.positive .resume-report-hero-metric-bar span {
-    background: linear-gradient(90deg, #7c3aed 0%, #ec4899 100%);
+    background: var(--dr-accent, #23534a);
 }
 
 .resume-report-top-tabs {
@@ -7568,7 +7549,7 @@ body.career-interview-open {
     width: 2.7rem;
     min-width: 2.7rem;
     height: 2.7rem;
-    background: linear-gradient(135deg, #3156d3 0%, #6d4df0 100%);
+    background: var(--dr-accent, #23534a);
     color: #ffffff;
     box-shadow: 0 10px 22px rgba(49, 86, 211, 0.16);
 }
@@ -7585,11 +7566,11 @@ body.career-interview-open {
 
 .resume-report-modal-reader .resume-report-list-card {
     border-radius: 1.05rem;
-    background: linear-gradient(180deg, #ffffff 0%, #f8faff 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .resume-report-modal-reader .resume-report-list-badge {
-    background: linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .resume-six-report {
@@ -7651,8 +7632,7 @@ body.career-interview-open {
     border-radius: 1.25rem;
     border: 1px solid rgba(15, 23, 42, 0.08);
     background:
-        linear-gradient(180deg, #ffffff 0%, #f8fbff 100%),
-        radial-gradient(circle at top right, rgba(14, 165, 233, 0.1), transparent 30%);
+        var(--dr-surface-soft, #f6f6f2);
 }
 
 .resume-six-tab-panel.active {
@@ -7714,19 +7694,19 @@ body.career-interview-open {
 }
 
 .resume-six-metric-card.a::before {
-    background: linear-gradient(90deg, #0ea5e9, #8b5cf6);
+    background: var(--dr-accent, #23534a);
 }
 
 .resume-six-metric-card.b::before {
-    background: linear-gradient(90deg, #10b981, #0ea5e9);
+    background: var(--dr-accent, #23534a);
 }
 
 .resume-six-metric-card.c::before {
-    background: linear-gradient(90deg, #f59e0b, #ec4899);
+    background: var(--dr-accent, #23534a);
 }
 
 .resume-six-metric-card.d::before {
-    background: linear-gradient(90deg, #8b5cf6, #ec4899);
+    background: var(--dr-accent, #23534a);
 }
 
 .resume-six-metric-value {
@@ -7757,7 +7737,7 @@ body.career-interview-open {
 .resume-six-metric-fill {
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, #0ea5e9, #8b5cf6);
+    background: var(--dr-accent, #23534a);
 }
 
 .resume-six-two-col {
@@ -7815,7 +7795,7 @@ body.career-interview-open {
     left: 16px;
     padding: 0 0.55rem;
     border-radius: 999px;
-    background: linear-gradient(90deg, #0ea5e9, #8b5cf6);
+    background: var(--dr-accent, #23534a);
     color: #fff;
     font-size: 0.72rem;
     line-height: 1.45rem;
@@ -7859,7 +7839,7 @@ body.career-interview-open {
 .resume-report-modal-main::-webkit-scrollbar-thumb,
 .resume-report-modal-side::-webkit-scrollbar-thumb {
     border-radius: 999px;
-    background: linear-gradient(180deg, rgba(148, 163, 184, 0.78), rgba(99, 102, 241, 0.62));
+    background: var(--dr-accent, #23534a);
     border: 2px solid rgba(255, 255, 255, 0.92);
 }
 
@@ -7955,7 +7935,7 @@ body.career-interview-open {
 
 .resume-report-section.primary {
     border-color: #c7d2fe;
-    background: linear-gradient(135deg, rgba(79, 70, 229, 0.05) 0%, rgba(255, 255, 255, 1) 42%, rgba(248, 250, 252, 1) 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .resume-report-head {
@@ -7978,7 +7958,7 @@ body.career-interview-open {
     align-items: center;
     justify-content: center;
     border-radius: 999px;
-    background: #eef2ff;
+    background: var(--dr-surface-soft, #f6f6f2);
     color: var(--resume-brand);
     font-size: 0.8rem;
     font-weight: 700;
@@ -8078,7 +8058,7 @@ body.career-interview-open {
 }
 
 .resume-report-list-grid.ordered .resume-report-list-badge {
-    background: #eef2ff;
+    background: var(--dr-surface-soft, #f6f6f2);
     color: var(--resume-brand);
 }
 
@@ -8443,7 +8423,7 @@ body.career-interview-open {
     min-height: 10rem;
     overflow: hidden;
     border-radius: 1.4rem;
-    background: linear-gradient(135deg, #0f172a 0%, #0f4c81 42%, #2563eb 100%);
+    background: var(--dr-ink, #232b28);
 }
 
 .career-news-preview-frame,
@@ -8467,8 +8447,7 @@ body.career-interview-open {
     position: absolute;
     inset: 0;
     background:
-        linear-gradient(rgba(125, 211, 252, 0.12) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(125, 211, 252, 0.12) 1px, transparent 1px);
+        var(--dr-surface-soft, #f6f6f2);
     background-size: 28px 28px;
 }
 
@@ -8561,7 +8540,7 @@ body.career-interview-open {
     align-items: center;
     justify-content: center;
     border-radius: 999px;
-    background: linear-gradient(135deg, #dbeafe, #eff6ff);
+    background: var(--dr-surface-soft, #f6f6f2);
     color: #2563eb;
     font-size: 0.8rem;
     font-weight: 700;
@@ -8623,9 +8602,7 @@ body.career-interview-open {
     border-radius: 2rem;
     border: 1px solid #e4ebf7;
     background:
-        radial-gradient(circle at top left, rgba(14, 165, 233, 0.12), rgba(255, 255, 255, 0) 28%),
-        radial-gradient(circle at top right, rgba(59, 130, 246, 0.08), rgba(255, 255, 255, 0) 24%),
-        linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
+        var(--dr-surface-soft, #f6f6f2);
     box-shadow: 0 24px 48px rgba(15, 23, 42, 0.06);
     padding: 1.2rem;
 }
@@ -8712,7 +8689,7 @@ body.career-interview-open {
 
 .profile-portrait-action-btn.primary {
     border-color: transparent;
-    background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+    background: var(--dr-accent, #23534a);
     color: #ffffff;
 }
 
@@ -8739,8 +8716,7 @@ body.career-interview-open {
     border-radius: 1.5rem;
     border: 1px solid #e2eaf6;
     background:
-        radial-gradient(circle at top right, rgba(191, 219, 254, 0.32), rgba(255, 255, 255, 0) 28%),
-        linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
+        var(--dr-surface-soft, #f6f6f2);
 }
 
 .profile-portrait-output-shell-head {
@@ -8897,7 +8873,7 @@ body.career-interview-open {
     height: 100%;
     width: 42%;
     border-radius: inherit;
-    background: linear-gradient(90deg, #bae6fd 0%, #7dd3fc 50%, #bae6fd 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
     background-size: 200% 100%;
     animation: profileCapSkelShimmer 1.2s ease-in-out infinite;
 }
@@ -9023,7 +8999,7 @@ body.career-interview-open {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: linear-gradient(135deg, #2563eb, #4f46e5);
+    background: var(--dr-accent, #23534a);
     color: #ffffff;
     font-size: 0.76rem;
     font-weight: 800;
@@ -9144,12 +9120,11 @@ body.career-interview-open {
     min-height: 100%;
     display: grid;
     background:
-        radial-gradient(circle at top left, rgba(14, 165, 233, 0.16), rgba(255, 255, 255, 0) 32%),
-        linear-gradient(180deg, #eff6ff 0%, #ffffff 100%);
+        var(--dr-surface-soft, #f6f6f2);
 }
 
 .profile-portrait-poster-shell.has-image {
-    background: linear-gradient(180deg, #e0f2fe 0%, #ffffff 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .profile-portrait-poster-image {
@@ -9210,8 +9185,7 @@ body.career-interview-open {
     gap: 1rem;
     padding: 1.4rem;
     background:
-        radial-gradient(circle at top left, rgba(59, 130, 246, 0.22), rgba(255, 255, 255, 0) 34%),
-        linear-gradient(160deg, #eef5ff 0%, #ffffff 65%);
+        var(--dr-surface-soft, #f6f6f2);
 }
 
 .profile-portrait-poster-status {
@@ -9285,7 +9259,7 @@ body.career-interview-open {
     bottom: 0;
     width: 38%;
     border-radius: inherit;
-    background: linear-gradient(90deg, rgba(37, 99, 235, 0.12), rgba(14, 165, 233, 0.75), rgba(37, 99, 235, 0.12));
+    background: var(--dr-accent, #23534a);
     animation: profilePortraitIndeterminate 1.25s ease-in-out infinite;
 }
 
@@ -9515,7 +9489,7 @@ body.career-interview-open {
 .profile-portrait-loading-item.done .profile-portrait-loading-dot,
 .profile-portrait-loading-item.active .profile-portrait-loading-dot {
     border-color: transparent;
-    background: linear-gradient(135deg, #2563eb 0%, #0ea5e9 100%);
+    background: var(--dr-accent, #23534a);
     color: #ffffff;
 }
 
@@ -9660,9 +9634,7 @@ body.career-interview-open {
     gap: 1.1rem;
     padding: 1.15rem;
     background:
-        radial-gradient(circle at top left, rgba(37, 99, 235, 0.12), rgba(255, 255, 255, 0) 34%),
-        radial-gradient(circle at top right, rgba(124, 58, 237, 0.12), rgba(255, 255, 255, 0) 28%),
-        linear-gradient(180deg, #ffffff 0%, #fbfcff 100%);
+        var(--dr-surface-soft, #f6f6f2);
 }
 
 .unified-profile-panel {
@@ -9675,14 +9647,14 @@ body.career-interview-open {
     overflow: hidden;
     border-radius: 1.35rem;
     border: 1px solid rgba(198, 210, 255, 0.9);
-    background: linear-gradient(135deg, #2563eb 0%, #4f46e5 52%, #9333ea 100%);
+    background: var(--dr-accent, #23534a);
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
     display: grid;
     place-items: center;
 }
 
 .unified-profile-visual.has-portrait {
-    background: linear-gradient(160deg, #0f172a 0%, #312e81 50%, #7c3aed 100%);
+    background: var(--dr-ink, #232b28);
 }
 
 .unified-profile-svg {
@@ -9821,7 +9793,7 @@ body.career-interview-open {
     padding: 0 1rem;
     border-radius: 999px;
     border: 1px solid rgba(37, 99, 235, 0.18);
-    background: linear-gradient(135deg, #2563eb, #4f46e5);
+    background: var(--dr-accent, #23534a);
     color: #ffffff;
     font-size: 0.88rem;
     font-weight: 700;
@@ -9911,7 +9883,7 @@ body.career-interview-open {
     height: 0.45rem;
     margin-top: 0.7rem;
     border-radius: 999px;
-    background: linear-gradient(90deg, rgba(148, 163, 184, 0.16) 0%, rgba(37, 99, 235, 0.1) 50%, rgba(124, 58, 237, 0.16) 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .unified-axis-track-fill {
@@ -9926,7 +9898,7 @@ body.career-interview-open {
     width: 0.95rem;
     height: 0.95rem;
     border-radius: 999px;
-    background: linear-gradient(135deg, #2563eb, #7c3aed);
+    background: var(--dr-accent, #23534a);
     border: 2px solid #ffffff;
     box-shadow: 0 6px 12px rgba(79, 70, 229, 0.22);
     transform: translate(-50%, -50%);
@@ -10247,8 +10219,8 @@ body.career-interview-open {
     padding: 0 0.78rem;
     border-radius: 999px;
     border: 1px solid #c7d2fe;
-    background: #eef2ff;
-    color: #4f46e5;
+    background: var(--dr-surface-soft, #f6f6f2);
+    color: var(--dr-accent, #23534a);
     font-size: 0.74rem;
     font-weight: 700;
     letter-spacing: 0.04em;
@@ -10309,7 +10281,7 @@ body.career-interview-open {
 }
 
 .resume-judge-action-btn.primary {
-    background: linear-gradient(135deg, #5c7cfa 0%, #4263eb 100%);
+    background: var(--dr-accent, #23534a);
     border-color: #4263eb;
     color: #ffffff;
 }
@@ -10581,7 +10553,7 @@ body.career-interview-open {
     height: 300px;
     left: -60px;
     top: -30px;
-    background: radial-gradient(circle, rgba(14, 165, 233, 0.22), transparent 70%);
+    background: none;
 }
 
 .resume-studio-bg-orb:nth-child(2) {
@@ -10589,7 +10561,7 @@ body.career-interview-open {
     height: 260px;
     right: -40px;
     top: 80px;
-    background: radial-gradient(circle, rgba(139, 92, 246, 0.18), transparent 70%);
+    background: none;
 }
 
 .resume-studio-bg-orb:nth-child(3) {
@@ -10597,7 +10569,7 @@ body.career-interview-open {
     height: 340px;
     left: 45%;
     bottom: -120px;
-    background: radial-gradient(circle, rgba(236, 72, 153, 0.14), transparent 70%);
+    background: none;
 }
 
 .resume-studio-bg-grid {
@@ -10642,7 +10614,7 @@ body.career-interview-open {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: linear-gradient(135deg, #0ea5e9, #8b5cf6);
+    background: var(--dr-accent, #23534a);
     color: #fff;
     font-size: 0.75rem;
     font-weight: 800;
@@ -10710,9 +10682,7 @@ body.career-interview-open {
     border-radius: 2rem;
     border: 1px solid rgba(148, 163, 184, 0.35);
     background:
-        radial-gradient(circle at 12% 10%, rgba(14, 165, 233, 0.15), transparent 26%),
-        radial-gradient(circle at 92% 12%, rgba(139, 92, 246, 0.12), transparent 30%),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(248, 250, 252, 0.92) 100%);
+        var(--dr-surface-soft, #f6f6f2);
     box-shadow: 0 24px 56px rgba(15, 23, 42, 0.07);
     backdrop-filter: blur(14px);
 }
@@ -10823,12 +10793,12 @@ body.career-interview-open {
     right: 0;
     top: 0;
     height: 3px;
-    background: linear-gradient(90deg, #0ea5e9, #8b5cf6);
+    background: var(--dr-accent, #23534a);
     opacity: 0.75;
 }
 
 .resume-judge-status-tile.emphasis {
-    background: linear-gradient(180deg, rgba(224, 242, 254, 0.7) 0%, rgba(255, 255, 255, 0.92) 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
     border-color: rgba(56, 189, 248, 0.35);
 }
 
@@ -11275,14 +11245,14 @@ body.career-interview-open {
     font-weight: 800;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: #6366f1;
+    color: var(--dr-accent, #23534a);
 }
 
 .resume-hj-spotlight-id {
     margin: 0;
     font-size: 0.82rem;
     font-weight: 700;
-    color: #4338ca;
+    color: var(--dr-accent, #23534a);
 }
 
 .resume-hj-spotlight-lead {
@@ -11455,7 +11425,7 @@ body.career-interview-open {
     gap: 1rem 1.25rem;
     padding: 1.35rem 1.45rem 1.35rem 1.25rem;
     border-radius: 1.35rem;
-    background: linear-gradient(135deg, rgba(255, 255, 255, 0.98) 0%, rgba(241, 245, 255, 0.92) 48%, rgba(224, 231, 255, 0.55) 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
     border: 1px solid rgba(129, 140, 248, 0.35);
     box-shadow:
         0 4px 6px rgba(15, 23, 42, 0.04),
@@ -11491,7 +11461,7 @@ body.career-interview-open {
     display: flex;
     align-items: center;
     justify-content: center;
-    background: linear-gradient(145deg, #4f46e5, #6366f1 45%, #0ea5e9);
+    background: var(--dr-accent, #23534a);
     box-shadow: 0 10px 22px rgba(79, 70, 229, 0.35);
 }
 
@@ -11523,7 +11493,7 @@ body.career-interview-open {
     font-weight: 800;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: #4338ca;
+    color: var(--dr-accent, #23534a);
     background: rgba(99, 102, 241, 0.12);
     border: 1px solid rgba(99, 102, 241, 0.22);
 }
@@ -11584,7 +11554,7 @@ body.career-interview-open {
     font-weight: 800;
     letter-spacing: 0.14em;
     text-transform: uppercase;
-    color: #4f46e5;
+    color: var(--dr-accent, #23534a);
 }
 
 .resume-deep-launch-card.is-locked .resume-deep-launch-cta-label {
@@ -11594,7 +11564,7 @@ body.career-interview-open {
 .resume-deep-launch-arrow {
     font-size: 1.65rem;
     font-weight: 300;
-    color: #6366f1;
+    color: var(--dr-accent, #23534a);
     line-height: 1;
 }
 
@@ -11640,7 +11610,7 @@ body.career-interview-open {
     padding-left: 0.75rem;
     margin-left: -0.15rem;
     border-left: 3px solid #0ea5e9;
-    background: linear-gradient(90deg, rgba(14, 165, 233, 0.08), transparent 55%);
+    background: var(--dr-surface-soft, #f6f6f2);
     padding-bottom: 0.2rem;
 }
 
@@ -11804,7 +11774,7 @@ body.career-interview-open {
     font-weight: 800;
     letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: #4f46e5;
+    color: var(--dr-accent, #23534a);
 }
 
 .resume-df-flow {
@@ -11858,7 +11828,7 @@ body.career-interview-open {
     font-size: 0.68rem;
     font-weight: 800;
     color: #fff;
-    background: linear-gradient(135deg, #818cf8, #6366f1);
+    background: var(--dr-accent, #23534a);
     font-variant-numeric: tabular-nums;
     box-shadow: 0 2px 4px rgba(99, 102, 241, 0.2);
 }
@@ -11939,7 +11909,7 @@ body.career-interview-open {
     font-size: 0.68rem;
     font-weight: 800;
     color: #fff;
-    background: linear-gradient(135deg, #a5b4fc, #818cf8);
+    background: var(--dr-accent, #23534a);
     font-variant-numeric: tabular-nums;
     box-shadow: 0 2px 4px rgba(129, 140, 248, 0.2);
     flex-shrink: 0;
@@ -12078,7 +12048,7 @@ body.career-interview-open {
 }
 
 .resume-risk-bar-fill.low {
-    background: linear-gradient(90deg, #93c5fd 0%, #60a5fa 100%);
+    background: var(--dr-accent, #23534a);
 }
 
 .resume-risk-bar-fill.medium {
@@ -12086,7 +12056,7 @@ body.career-interview-open {
 }
 
 .resume-risk-bar-fill.high {
-    background: linear-gradient(90deg, #fca5a5 0%, #f87171 55%, #ef4444 100%);
+    background: var(--dr-accent, #23534a);
 }
 
 .resume-df-code-head {
@@ -12133,9 +12103,9 @@ body.career-interview-open {
 }
 
 .resume-hj-badge {
-    background: linear-gradient(135deg, #eef3ff 0%, #e0eaff 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
     border: 1px solid rgba(99, 102, 241, 0.25);
-    color: #4338ca;
+    color: var(--dr-accent, #23534a);
     box-shadow: 0 1px 2px rgba(99, 102, 241, 0.06);
 }
 
@@ -12192,7 +12162,7 @@ body.career-interview-open {
 }
 
 .resume-hj-action-btn.primary {
-    background: linear-gradient(135deg, #5c7cfa 0%, #4263eb 100%);
+    background: var(--dr-accent, #23534a);
     border-color: #4263eb;
     color: #ffffff;
     box-shadow: 0 4px 12px rgba(66, 99, 235, 0.25);
@@ -12242,11 +12212,11 @@ body.career-interview-open {
     box-shadow: 0 10px 22px rgba(15, 23, 42, 0.06);
 }
 
-.resume-hj-score-card.primary::before { background: linear-gradient(90deg, #60a5fa, #818cf8); }
+.resume-hj-score-card.primary::before { background: var(--dr-accent, #23534a); }
 .resume-hj-score-card.warn::before { background: linear-gradient(90deg, #fbbf24, #f59e0b); }
 .resume-hj-score-card.danger::before { background: linear-gradient(90deg, #f87171, #ef4444); }
 .resume-hj-score-card.success::before { background: linear-gradient(90deg, #34d399, #10b981); }
-.resume-hj-score-card.brand::before { background: linear-gradient(90deg, #818cf8, #6366f1); }
+.resume-hj-score-card.brand::before { background: var(--dr-accent, #23534a); }
 
 .resume-hj-score-card.primary {
     background: linear-gradient(180deg, rgba(239,246,255,0.85) 0%, rgba(255,255,255,0.95) 100%);
@@ -12276,7 +12246,7 @@ body.career-interview-open {
 .resume-hj-score-card.warn .resume-hj-score-value { color: #d97706; }
 .resume-hj-score-card.danger .resume-hj-score-value { color: #dc2626; }
 .resume-hj-score-card.success .resume-hj-score-value { color: #059669; }
-.resume-hj-score-card.brand .resume-hj-score-value { color: #4f46e5; }
+.resume-hj-score-card.brand .resume-hj-score-value { color: var(--dr-accent, #23534a); }
 
 .resume-hj-score-label {
     margin-top: 0.5rem;
@@ -12909,7 +12879,7 @@ body.career-interview-open {
 .resume-hj-compare-fill {
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, #5c7cfa 0%, #4263eb 100%);
+    background: var(--dr-accent, #23534a);
 }
 
 @media (max-width: 1100px) {
@@ -12979,9 +12949,7 @@ body.career-interview-open {
 html,
 body {
     background:
-        radial-gradient(circle at 18% -10%, rgba(91, 112, 134, 0.20), transparent 32rem),
-        radial-gradient(circle at 90% 12%, rgba(49, 151, 149, 0.10), transparent 26rem),
-        linear-gradient(180deg, #edf2f6 0%, var(--cs-bg) 42%, #dce5ee 100%) !important;
+        var(--dr-surface-soft, #f6f6f2) !important;
     background-attachment: fixed;
     color: var(--cs-text);
 }
@@ -13124,7 +13092,7 @@ nav.gradient-bg button[aria-label]:not(.nav-workspace-pill) {
     flex-shrink: 0;
     border-radius: 999px;
     overflow: hidden;
-    background: linear-gradient(145deg, #2563eb, #1d4ed8);
+    background: var(--dr-accent, #23534a);
     box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.08);
 }
 
@@ -13868,7 +13836,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
 
 .cs-feature-icon.is-teal { background: var(--cs-teal-soft); }
 .cs-feature-icon.is-coral { background: #fff5f5; }
-.cs-feature-icon.is-lavender { background: #faf5ff; }
+.cs-feature-icon.is-lavender { background: var(--dr-surface-soft, #f6f6f2); }
 .cs-feature-icon.is-orange { background: #fff7ed; }
 .cs-feature-icon.is-green { background: #f0fff4; }
 
@@ -14038,7 +14006,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
 }
 
 .career-news-track .career-news-preview-frame.is-fallback {
-    background: linear-gradient(135deg, #1a365d 0%, #2b6cb0 58%, #319795 100%);
+    background: var(--dr-ink, #232b28);
 }
 
 .career-news-track .career-news-preview-fallback {
@@ -14654,7 +14622,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     align-items: center;
     justify-content: center;
     font-size: 1.1rem;
-    background: linear-gradient(135deg, #fef3c7, #fde68a);
+    background: var(--dr-surface-soft, #f6f6f2);
     border: 2px solid #fcd34d;
 }
 
@@ -14844,7 +14812,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
 
 .report-agent-node.report-ma-card.hub {
     border-color: #a78bfa;
-    background: linear-gradient(180deg, #faf5ff 0%, #ffffff 55%);
+    background: var(--dr-surface-soft, #f6f6f2);
     box-shadow: 0 4px 0 #ddd6fe, 0 8px 24px rgba(124, 58, 237, 0.1);
 }
 
@@ -14862,13 +14830,13 @@ nav.gradient-bg .nav-action-strip .action-icon {
     font-weight: 800;
     color: #fff;
     border: 3px solid #fff;
-    background: linear-gradient(135deg, #a855f7, #7e22ce);
+    background: var(--dr-accent, #23534a);
     box-shadow: 0 3px 8px rgba(168, 85, 247, 0.28);
     z-index: 5;
 }
 
 .report-agent-node.report-ma-card.hub .report-ma-badge {
-    background: linear-gradient(135deg, #f472b6, #ec4899);
+    background: var(--dr-accent, #23534a);
 }
 
 .report-ma-flow-status.status-badge {
@@ -14946,7 +14914,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
 .report-ma-portrait--user {
     border-radius: 16px;
     overflow: hidden;
-    background: linear-gradient(135deg, #dbeafe, #f8fafc);
+    background: var(--dr-surface-soft, #f6f6f2);
     border: 2px solid #e2e8f0;
 }
 
@@ -15028,7 +14996,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     height: 100%;
     border-radius: inherit;
     overflow: hidden;
-    background: linear-gradient(135deg, #dbeafe, #f8fafc);
+    background: var(--dr-surface-soft, #f6f6f2);
     color: #1a365d;
     font-size: 1.1rem;
     font-weight: 900;
@@ -15120,9 +15088,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     border-radius: 1.5rem;
     overflow: hidden;
     background:
-        radial-gradient(900px 320px at 0% -10%, rgba(99, 102, 241, 0.10), transparent 55%),
-        radial-gradient(700px 260px at 100% 0%, rgba(14, 165, 233, 0.10), transparent 52%),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(241, 245, 255, 0.92) 100%);
+        var(--dr-surface-soft, #f6f6f2);
     border: 1px solid rgba(255, 255, 255, 0.6);
     box-shadow:
         0 1px 2px rgba(15, 23, 42, 0.02),
@@ -15144,7 +15110,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     right: -10%;
     width: 600px;
     height: 600px;
-    background: radial-gradient(circle, rgba(99, 102, 241, 0.12), transparent 60%);
+    background: none;
     pointer-events: none;
     z-index: 0;
     animation: heroGlowPulse 10s ease-in-out infinite;
@@ -15170,7 +15136,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.85);
     border: 1px solid rgba(199, 210, 254, 0.8);
-    color: #4f46e5;
+    color: var(--dr-accent, #23534a);
     font-size: 0.78rem;
     font-weight: 700;
     box-shadow: 0 2px 8px rgba(79, 70, 229, 0.08);
@@ -15182,7 +15148,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: #6366f1;
+    background: var(--dr-accent, #23534a);
     animation: badgeDotPulse 2s ease-in-out infinite;
 }
 
@@ -15198,7 +15164,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     line-height: 1.1;
     font-weight: 750;
     letter-spacing: -0.02em;
-    background: linear-gradient(135deg, #1e293b 0%, #4338ca 100%);
+    background: var(--dr-accent, #23534a);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
@@ -15258,8 +15224,8 @@ nav.gradient-bg .nav-action-strip .action-icon {
     width: 2.4rem;
     height: 2.4rem;
     border-radius: 0.7rem;
-    background: linear-gradient(135deg, #e0e7ff 0%, #dbeafe 100%);
-    color: #4f46e5;
+    background: var(--dr-surface-soft, #f6f6f2);
+    color: var(--dr-accent, #23534a);
     font-size: 1.1rem;
     flex-shrink: 0;
 }
@@ -15315,7 +15281,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
 }
 
 #dashboardHero .cs-btn-primary {
-    background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
+    background: var(--dr-accent, #23534a);
     color: #ffffff;
     box-shadow: 0 6px 18px rgba(79, 70, 229, 0.28);
 }
@@ -15340,7 +15306,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
 
 #dashboardHero .cs-btn-ghost {
     background: transparent;
-    color: #4f46e5;
+    color: var(--dr-accent, #23534a);
 }
 
 #dashboardHero .cs-btn-ghost:hover {
@@ -15357,7 +15323,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     padding: 1.5rem;
     border-radius: 1.5rem;
     background:
-        radial-gradient(120% 120% at 50% 10%, rgba(255,255,255,0.95) 0%, rgba(238,242,255,0.85) 55%, rgba(224,231,255,0.65) 100%);
+        var(--dr-surface-soft, #f6f6f2);
     border: 1px solid rgba(199, 210, 254, 0.6);
     box-shadow:
         inset 0 1px 1px rgba(255,255,255,0.8),
@@ -15371,8 +15337,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     position: absolute;
     inset: 0;
     background:
-        radial-gradient(circle at 30% 20%, rgba(99, 102, 241, 0.08), transparent 40%),
-        radial-gradient(circle at 80% 80%, rgba(14, 165, 233, 0.08), transparent 40%);
+        none;
     pointer-events: none;
 }
 
@@ -15496,7 +15461,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     border-radius: 999px;
     background: rgba(99, 102, 241, 0.08);
     border: 1px solid rgba(99, 102, 241, 0.18);
-    color: #4f46e5;
+    color: var(--dr-accent, #23534a);
     font-size: 0.7rem;
     font-weight: 700;
     margin-bottom: 0.5rem;
@@ -15569,7 +15534,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     height: 100%;
     width: 0%;
     border-radius: 999px;
-    background: linear-gradient(90deg, #60a5fa, #a78bfa);
+    background: var(--dr-accent, #23534a);
     transition: width 0.4s ease;
 }
 
@@ -15682,7 +15647,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
 .career-news-track .career-news-top-story {
     background: rgba(99, 102, 241, 0.08);
     border: 1px solid rgba(99, 102, 241, 0.15);
-    color: #4f46e5;
+    color: var(--dr-accent, #23534a);
 }
 
 .career-news-track .career-news-topic-tag {
@@ -15812,11 +15777,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     z-index: -1;
     pointer-events: none;
     background:
-        radial-gradient(ellipse 90% 48% at 50% -12%, rgba(15, 23, 42, 0.12), transparent 54%),
-        radial-gradient(ellipse 42% 55% at 0% 25%, rgba(56, 189, 248, 0.11), transparent 60%),
-        radial-gradient(ellipse 42% 55% at 100% 30%, rgba(125, 211, 252, 0.09), transparent 60%),
-        radial-gradient(ellipse 80% 45% at 50% 108%, rgba(148, 163, 184, 0.09), transparent 58%),
-        linear-gradient(180deg, #cfd9e6 0%, #dbe6f0 32%, #e4edf5 68%, #dce6f2 100%);
+        var(--dr-surface-soft, #f6f6f2);
 }
 
 #dashboard.cs-home-concierge::after {
@@ -15854,9 +15815,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     border-radius: 1.75rem;
     margin: 0 -0.25rem;
     background:
-        radial-gradient(ellipse 120% 80% at 50% 120%, rgba(56, 189, 248, 0.12), transparent 55%),
-        radial-gradient(ellipse 80% 60% at 80% 20%, rgba(249, 115, 22, 0.08), transparent 50%),
-        linear-gradient(165deg, #070b14 0%, #0c1228 48%, #0a0f22 100%);
+        var(--dr-ink, #232b28);
     border: 1px solid rgba(148, 163, 184, 0.18);
     box-shadow:
         0 24px 80px rgba(15, 23, 42, 0.35),
@@ -15867,7 +15826,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     content: "";
     position: absolute;
     inset: 0;
-    background-image: radial-gradient(circle, rgba(148, 163, 184, 0.22) 1px, transparent 1px);
+    background-image: none;
     background-size: 28px 28px;
     opacity: 0.35;
     pointer-events: none;
@@ -15992,7 +15951,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
 }
 
 .cs-hero-kimi-em {
-    background: linear-gradient(120deg, #a78bfa 0%, #38bdf8 45%, #4ade80 100%);
+    background: var(--dr-accent, #23534a);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
@@ -16080,7 +16039,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     font-size: 1.28rem;
     font-weight: 800;
     line-height: 1.2;
-    background: linear-gradient(90deg, #c4b5fd, #67e8f9);
+    background: var(--dr-accent, #23534a);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
@@ -16140,7 +16099,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     font-size: 0.85rem;
     font-weight: 800;
     color: #ffffff;
-    background: linear-gradient(135deg, #6366f1, #8b5cf6);
+    background: var(--dr-accent, #23534a);
     box-shadow: 0 6px 16px rgba(99, 102, 241, 0.35);
 }
 
@@ -16172,7 +16131,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     font-weight: 650;
     cursor: pointer;
     color: #0f172a;
-    background: linear-gradient(135deg, #e0e7ff, #c7d2fe);
+    background: var(--dr-surface-soft, #f6f6f2);
     box-shadow: 0 10px 26px rgba(99, 102, 241, 0.28);
     transition: filter 0.2s ease, transform 0.2s ease;
 }
@@ -16188,9 +16147,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     padding: 2.25rem 1.5rem;
     border-radius: 1.5rem;
     background:
-        radial-gradient(ellipse 80% 120% at 100% 0%, rgba(129, 140, 248, 0.2), transparent 55%),
-        radial-gradient(ellipse 70% 100% at 0% 100%, rgba(56, 189, 248, 0.12), transparent 50%),
-        linear-gradient(135deg, rgba(248, 250, 252, 0.95) 0%, rgba(241, 245, 249, 0.98) 100%);
+        var(--dr-surface-soft, #f6f6f2);
     border: 1px solid rgba(148, 163, 184, 0.25);
     box-shadow: 0 20px 50px rgba(15, 23, 42, 0.08);
 }
@@ -16232,7 +16189,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     font-weight: 650;
     cursor: pointer;
     color: #ffffff;
-    background: linear-gradient(135deg, #6366f1 0%, #7c3aed 100%);
+    background: var(--dr-accent, #23534a);
     box-shadow: 0 12px 28px rgba(99, 102, 241, 0.35);
     transition: filter 0.2s ease, transform 0.2s ease;
 }
@@ -16442,7 +16399,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     right: -10%;
     width: 400px;
     height: 400px;
-    background: radial-gradient(circle, rgba(56, 189, 248, 0.22), transparent 60%);
+    background: none;
     animation: orbFloat2 14s ease-in-out infinite;
 }
 
@@ -16451,7 +16408,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
     left: 30%;
     width: 350px;
     height: 350px;
-    background: radial-gradient(circle, rgba(167, 139, 250, 0.2), transparent 60%);
+    background: none;
     animation: orbFloat3 10s ease-in-out infinite;
 }
 
@@ -17299,7 +17256,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
 }
 
 .cs-home-concierge .cs-product-path-line {
-    background: linear-gradient(90deg, rgba(56, 189, 248, 0.25) 0%, rgba(56, 189, 248, 0.25) 52%, rgba(148, 163, 184, 0.2) 52%, rgba(148, 163, 184, 0.2) 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .cs-home-concierge .cs-product-path-node > span:first-child {
@@ -17609,7 +17566,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
 .career-news-track .career-news-topic-tag {
     background: rgba(79, 70, 229, 0.08);
     border: 1px solid rgba(79, 70, 229, 0.12);
-    color: #4338ca;
+    color: var(--dr-accent, #23534a);
 }
 
 .career-news-track .career-news-title {
@@ -17914,7 +17871,7 @@ nav.gradient-bg .nav-action-strip .action-icon {
 .report-board-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 18px; margin-bottom: 12px; }
 .report-board-header .report-lane-heading { flex: 1 1 360px; min-width: 0; flex-wrap: wrap; gap: 8px 12px; }
 .report-board-header .report-lane-heading > span:first-child { white-space: nowrap; }
-.report-console-canvas { position: relative; width: 100%; height: clamp(440px, 68vh, 720px); min-width: 0; overflow: hidden; overflow: clip; overscroll-behavior: contain; padding: 0; border: 1px solid #e5ebf4; border-radius: 22px; background-color: #fcfdff; background-image: radial-gradient(#cad5e5 1px, transparent 1px); background-size: 24px 24px; touch-action: none; cursor: grab; user-select: none; }
+.report-console-canvas { position: relative; width: 100%; height: clamp(440px, 68vh, 720px); min-width: 0; overflow: hidden; overflow: clip; overscroll-behavior: contain; padding: 0; border: 1px solid #e5ebf4; border-radius: 22px; background-color: var(--dr-surface); background-image: radial-gradient(#d9ddd7 1px, transparent 1px); background-size: 24px 24px; touch-action: none; cursor: grab; user-select: none; }
 .report-console-canvas:focus-visible { outline: 2px solid #7398ed; outline-offset: 3px; }
 .report-console-canvas.is-panning, .report-console-canvas.is-panning * { cursor: grabbing; }
 .report-console-canvas.is-panning .report-agent-hover { opacity: 0; visibility: hidden; }
@@ -17938,14 +17895,14 @@ nav.gradient-bg .nav-action-strip .action-icon {
 .report-agent-empty p { margin: 0; }
 .report-loop-strip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: 6px; }
 .report-loop-strip[hidden] { display: none; }
-.report-loop-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid #e0e7ff; background: #fff; color: #4f46e5; cursor: pointer; transition: border-color .15s, background .15s, box-shadow .15s; }
-.report-loop-chip:hover { border-color: #a5b4fc; background: #f5f7ff; box-shadow: 0 2px 6px rgba(79, 70, 229, .1); }
+.report-loop-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid #e0e7ff; background: #fff; color: var(--dr-accent, #23534a); cursor: pointer; transition: border-color .15s, background .15s, box-shadow .15s; }
+.report-loop-chip:hover { border-color: #a5b4fc; background: var(--dr-surface-soft, #f6f6f2); box-shadow: 0 2px 6px rgba(79, 70, 229, .1); }
 .report-loop-chip em { font-style: normal; font-family: ui-monospace, monospace; font-size: 10px; opacity: .8; }
 .report-loop-chip.is-active { border-color: #fcd34d; background: #fffbeb; color: #b45309; }
 .report-loop-chip.is-active:hover { border-color: #f59e0b; background: #fef3c7; }
 .report-loop-chip i { font-style: normal; display: inline-block; line-height: 1; }
 .report-loop-chip.is-active i { animation: reportLoopSpin 1.6s linear infinite; }
-.report-agent-loop-pill { margin-left: 3px; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 700; font-family: ui-monospace, monospace; background: #eef2ff; color: #4f46e5; border: 1px solid #e0e7ff; }
+.report-agent-loop-pill { margin-left: 3px; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 700; font-family: ui-monospace, monospace; background: var(--dr-surface-soft, #f6f6f2); color: var(--dr-accent, #23534a); border: 1px solid #e0e7ff; }
 .report-agent-loop-pill.is-active { background: #fffbeb; color: #b45309; border-color: #fcd34d; }
 .report-agent-loop-pill[hidden] { display: none; }
 .report-agent-loop-arc { fill: none; stroke: #6366f1; stroke-width: 1.85; stroke-dasharray: 5 4; stroke-linecap: round; stroke-linejoin: round; opacity: .78; transition: opacity .2s, stroke-width .2s; }

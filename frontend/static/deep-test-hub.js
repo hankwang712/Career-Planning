@@ -1085,7 +1085,7 @@
   function renderGameResult(emoji, name, color, tagline, synopsis, traits, compatible, restartFn, testType) {
     return `
       <div class="dt-result-wrap">
-        <div class="dt-result-hero" style="background:linear-gradient(135deg,${color}22,${color}55);">
+        <div class="dt-result-hero" style="background:var(--dr-surface-soft, #f6f6f2);border-inline-start:3px solid ${color};">
           <div class="dt-r-emoji">${esc(emoji)}</div>
           <div class="dt-r-name">${esc(name)}</div>
           <div class="dt-r-tagline">"${esc(tagline)}"</div>

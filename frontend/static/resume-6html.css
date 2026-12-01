@@ -1,12 +1,12 @@
 .resume-6html-scope {
-  --glass-bg: rgba(255, 255, 255, 0.65);
+  --glass-bg: #ffffff;
   --glass-border: rgba(0, 0, 0, 0.06);
   --text-primary: rgba(0, 0, 0, 0.9);
   --text-secondary: rgba(0, 0, 0, 0.6);
   --text-muted: rgba(0, 0, 0, 0.4);
-  --accent-cyan: #0ea5e9;
-  --accent-purple: #8b5cf6;
-  --accent-pink: #ec4899;
+  --accent-cyan: #23534a;
+  --accent-purple: #52625b;
+  --accent-pink: #7e5c40;
   --accent-green: #10b981;
   --accent-orange: #f59e0b;
   --accent-red: #ef4444;
@@ -137,16 +137,16 @@
 }
 
 .resume-6html-scope .metric-card:nth-child(1)::before {
-  background: linear-gradient(90deg, var(--accent-cyan), var(--accent-purple));
+  background: var(--dr-surface-soft, #f6f6f2);
 }
 .resume-6html-scope .metric-card:nth-child(2)::before {
-  background: linear-gradient(90deg, var(--accent-green), var(--accent-cyan));
+  background: var(--dr-surface-soft, #f6f6f2);
 }
 .resume-6html-scope .metric-card:nth-child(3)::before {
-  background: linear-gradient(90deg, var(--accent-orange), var(--accent-pink));
+  background: var(--dr-surface-soft, #f6f6f2);
 }
 .resume-6html-scope .metric-card:nth-child(4)::before {
-  background: linear-gradient(90deg, var(--accent-purple), var(--accent-pink));
+  background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .resume-6html-scope .metric-value {
@@ -175,16 +175,16 @@
 }
 
 .resume-6html-scope .metric-card:nth-child(1) .metric-bar-fill {
-  background: linear-gradient(90deg, var(--accent-cyan), var(--accent-purple));
+  background: var(--dr-surface-soft, #f6f6f2);
 }
 .resume-6html-scope .metric-card:nth-child(2) .metric-bar-fill {
-  background: linear-gradient(90deg, var(--accent-green), var(--accent-cyan));
+  background: var(--dr-surface-soft, #f6f6f2);
 }
 .resume-6html-scope .metric-card:nth-child(3) .metric-bar-fill {
-  background: linear-gradient(90deg, var(--accent-orange), var(--accent-pink));
+  background: var(--dr-surface-soft, #f6f6f2);
 }
 .resume-6html-scope .metric-card:nth-child(4) .metric-bar-fill {
-  background: linear-gradient(90deg, var(--accent-purple), var(--accent-pink));
+  background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .resume-6html-scope .metric-bar-fill {
@@ -236,7 +236,7 @@
   position: absolute;
   inset: -2px;
   border-radius: 22px;
-  background: conic-gradient(from 0deg, var(--accent-cyan), var(--accent-purple), var(--accent-pink), var(--accent-green), var(--accent-cyan));
+  background: var(--dr-accent, #23534a);
   z-index: -1;
   opacity: 0;
   transition: opacity 0.4s ease;
@@ -293,7 +293,7 @@
   content: "";
   width: 4px;
   height: 20px;
-  background: linear-gradient(180deg, var(--accent-cyan), var(--accent-purple));
+  background: var(--dr-surface-soft, #f6f6f2);
   border-radius: 2px;
 }
 
@@ -465,7 +465,7 @@
 }
 
 .resume-6html-scope .formula-box {
-  background: linear-gradient(135deg, rgba(14, 165, 233, 0.08), rgba(139, 92, 246, 0.08));
+  background: var(--dr-surface-soft, #f6f6f2);
   border: 1px solid rgba(14, 165, 233, 0.2);
   border-radius: 12px;
   padding: 20px;
@@ -488,7 +488,7 @@
   top: 0;
   bottom: 0;
   width: 3px;
-  background: linear-gradient(180deg, var(--accent-cyan), var(--accent-purple), var(--accent-pink), var(--accent-green));
+  background: var(--dr-surface-soft, #f6f6f2);
   border-radius: 2px;
 }
 .resume-6html-scope .timeline-item {
@@ -578,7 +578,7 @@
   top: -12px;
   left: 28px;
   padding: 6px 18px;
-  background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+  background: var(--dr-accent, #23534a);
   color: #fff;
   font-size: 0.8rem;
   font-weight: 700;

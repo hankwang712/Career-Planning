@@ -394,7 +394,7 @@
 #reportEditorOverlay.ai-polish-parity-overlay button.version-toc-card.is-active .toc-radio,
 #reportEditorOverlay.ai-polish-parity-overlay button.version-toc-card[aria-current="true"] .toc-radio {
   border-color: var(--ap-accent);
-  background: radial-gradient(circle at 50% 50%, rgba(67, 96, 126, 0.22) 0%, rgba(67, 96, 126, 0.22) 42%, transparent 43%);
+  background: radial-gradient(circle, #23534a 38%, transparent 42%);
 }
 
 #reportEditorOverlay.ai-polish-parity-overlay .version-card-body {

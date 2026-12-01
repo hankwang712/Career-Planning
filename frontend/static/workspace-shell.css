@@ -39,8 +39,7 @@ html {
     border: 1px solid var(--workspace-line);
     border-radius: 28px;
     background:
-        radial-gradient(circle at top right, rgba(125, 211, 252, 0.07), transparent 28%),
-        rgba(255, 255, 255, 0.04);
+        var(--dr-surface-soft, #f6f6f2);
     box-shadow: var(--workspace-shadow);
     backdrop-filter: blur(18px);
 }
@@ -109,7 +108,7 @@ html {
 
 .workspace-journey-step.is-active {
     border-color: rgba(125, 211, 252, 0.44);
-    background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(14, 165, 233, 0.1));
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .workspace-journey-step.is-done {
@@ -267,9 +266,7 @@ html {
     border: 1px solid rgba(186, 230, 253, 0.16);
     border-radius: 34px;
     background:
-        radial-gradient(circle at top right, rgba(56, 189, 248, 0.22), transparent 24%),
-        radial-gradient(circle at bottom left, rgba(45, 212, 191, 0.16), transparent 28%),
-        linear-gradient(135deg, rgba(8, 15, 29, 0.96), rgba(15, 23, 42, 0.92));
+        var(--dr-ink, #232b28);
     box-shadow: var(--workspace-shadow);
 }
 
@@ -280,7 +277,7 @@ html {
     width: 24rem;
     height: 24rem;
     border-radius: 999px;
-    background: radial-gradient(circle, rgba(59, 130, 246, 0.24), transparent 70%);
+    background: none;
     pointer-events: none;
 }
 
@@ -319,8 +316,7 @@ html {
     border: 1px solid rgba(226, 232, 240, 0.9);
     border-radius: 30px;
     background:
-        radial-gradient(circle at top right, rgba(125, 211, 252, 0.18), transparent 24%),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 250, 252, 0.98));
+        var(--dr-surface-soft, #f6f6f2);
     box-shadow: 0 24px 48px rgba(15, 23, 42, 0.08);
 }
 
@@ -350,7 +346,7 @@ html {
 }
 
 .dash-workspace-primary {
-    background: linear-gradient(135deg, #0ea5e9, #2563eb);
+    background: var(--dr-accent, #23534a);
     box-shadow: 0 18px 28px rgba(37, 99, 235, 0.22);
 }
 
@@ -485,7 +481,7 @@ html {
     padding: 1rem 1.05rem;
     border: 1px solid rgba(14, 165, 233, 0.18);
     border-radius: 22px;
-    background: linear-gradient(135deg, rgba(224, 242, 254, 0.88), rgba(239, 246, 255, 0.94));
+    background: var(--dr-surface-soft, #f6f6f2);
     color: #0f172a;
     text-align: left;
     transition: transform 0.2s ease, box-shadow 0.2s ease;
@@ -619,7 +615,7 @@ body.workspace-guide-open {
     inset: 0;
     overflow: hidden;
     background:
-        linear-gradient(135deg, #0f172a, #1d4ed8 52%, #38bdf8);
+        var(--dr-ink, #232b28);
 }
 
 .news-board-editorial .career-news-preview-frame::after {
@@ -651,8 +647,7 @@ body.workspace-guide-open {
     color: #f8fafc;
     z-index: 1;
     background:
-        radial-gradient(circle at top right, rgba(56, 189, 248, 0.24), transparent 26%),
-        linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(29, 78, 216, 0.84));
+        var(--dr-ink, #232b28);
 }
 
 .news-board-editorial .career-news-preview-frame.is-fallback .career-news-preview-fallback {

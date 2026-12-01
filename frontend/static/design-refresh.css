@@ -1,7 +1,7 @@
 /* =========================================================
    智航生涯 · Chart Room 设计层
    加载顺序：所有页面样式之后（最后加载），统一令牌与表面质感。
-   方向：海图室 —— 瓷白纸面 + 深海墨色 + 群青主色 + 黄铜信号色。
+   方向：暖灰纸面、炭色正文与深青交互色。
    字体：Schibsted Grotesk（展示/数字）· Noto Sans SC（正文）
         · Noto Serif SC（中文标题），全部自托管（fonts.css）。
    优先级说明：vite 开发模式会把 styles.css / login.css 等旧样式
@@ -11,28 +11,28 @@
 
 /* ---------- 1. 令牌 ---------- */
 html:root {
-  --dr-paper: #f3f5f7;
-  --dr-paper-deep: #eceff3;
+  --dr-paper: #f5f4f0;
+  --dr-paper-deep: #e9e8e1;
   --dr-surface: #ffffff;
-  --dr-surface-soft: #f7f8fa;
-  --dr-ink: #17233b;
-  --dr-ink-hover: #24345a;
-  --dr-ink-soft: #3d4c66;
-  --dr-muted: #5c6b84;
-  --dr-faint: #8b97ab;
-  --dr-line: #e2e6ec;
-  --dr-line-strong: #cfd6e0;
-  --dr-accent: #2745cf;
-  --dr-accent-hover: #1e37ab;
-  --dr-accent-soft: #eef1fc;
-  --dr-accent-line: #c9d4f2;
+  --dr-surface-soft: #f6f6f2;
+  --dr-ink: #232b28;
+  --dr-ink-hover: #34443e;
+  --dr-ink-soft: #40504a;
+  --dr-muted: #54605a;
+  --dr-faint: #65726b;
+  --dr-line: #dfe2dc;
+  --dr-line-strong: #849187;
+  --dr-accent: #23534a;
+  --dr-accent-hover: #193f38;
+  --dr-accent-soft: #e9f0ec;
+  --dr-accent-line: #86a49a;
   --dr-brass: #a8823c;
   --dr-brass-soft: #f6f0e2;
-  --dr-success: #2e8b62;
+  --dr-success: #27694e;
   --dr-success-soft: #e9f5ef;
-  --dr-danger: #c4483f;
+  --dr-danger: #a93b34;
   --dr-danger-soft: #fbeeed;
-  --dr-warning: #b97f24;
+  --dr-warning: #88590f;
   --dr-warning-soft: #faf3e4;
 
   --dr-radius-lg: 12px;
@@ -42,7 +42,7 @@ html:root {
   --dr-shadow-md: 0 1px 2px rgba(23, 35, 59, 0.04), 0 12px 32px -18px rgba(23, 35, 59, 0.16);
   --dr-shadow-lg: 0 2px 4px rgba(23, 35, 59, 0.04), 0 24px 56px -28px rgba(23, 35, 59, 0.24);
   --dr-edge: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --dr-ring: 0 0 0 3px rgba(39, 69, 207, 0.14);
+  --dr-ring: 0 0 0 3px rgba(35, 83, 74, 0.2);
   --dr-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
 
   --app-font-stack: "Schibsted Grotesk Variable", "Noto Sans SC Variable", "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
@@ -58,7 +58,7 @@ html:root {
   --product-muted: var(--dr-muted);
   --product-border: var(--dr-line);
   --cs-primary: var(--dr-accent);
-  --cs-primary-light: #4d68e0;
+  --cs-primary-light: #3a7064;
   --cs-primary-soft: var(--dr-accent-soft);
   --cs-bg: var(--dr-paper);
   --cs-bg-alt: var(--dr-paper-deep);
@@ -131,7 +131,7 @@ html code, html pre, html kbd, html samp, html .font-mono {
   font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
 }
 
-::selection { background: rgba(39, 69, 207, 0.16); }
+::selection { background: var(--dr-accent-soft); }
 :focus-visible { outline: 2px solid var(--dr-accent); outline-offset: 2px; }
 
 html { scrollbar-color: var(--dr-line-strong) transparent; }
@@ -145,18 +145,35 @@ html { scrollbar-color: var(--dr-line-strong) transparent; }
 }
 ::-webkit-scrollbar-thumb:hover { background-color: var(--dr-faint); background-clip: content-box; }
 
-/* 海图纸面：细网格 + 顶部群青微光。网格只出现在卡片之间的留白里。 */
+/* Voice controls on the assistant and interview surfaces. */
+html :is(.voice-shell, .mi-room .mi-voice-stage) { background: #26332e; }
+html .mi-voice-center { background: none; }
+html :is(.voice-orb-core, .mi-orb-core) { background: #59736a; box-shadow: none; }
+html :is(.voice-orb-ring, .mi-orb-ring) { border-color: #e2f0e84d; }
+html :is(.voice-bars, .mi-voice-bars) span { background: #e2f0e899; }
+html [data-voice-state="user_speaking"] :is(.voice-orb-core, .mi-orb-core) { background: #79a68d; box-shadow: none; }
+html [data-voice-state="thinking"] :is(.voice-orb-core, .mi-orb-core) { background: #b18c51; }
+html [data-voice-state="speaking"] :is(.voice-orb-core, .mi-orb-core) {
+  background: #4b7d71;
+  box-shadow: none;
+  animation: dr-voice-speaking 1.1s ease-in-out infinite;
+}
+html [data-voice-state="muted"] :is(.voice-orb-core, .mi-orb-core) { background: #67706b; }
+html .voice-dock-btn.primary { border-color: #527b6f; background: #365f54; }
+html .voice-dock-btn.primary:hover:not(:disabled) { background: #274c42; }
+html .mi-vturn.assistant .mi-vturn-bubble { background: var(--dr-surface-soft); }
+html .mi-vturn.user .mi-vturn-bubble { background: var(--dr-accent); }
+html .mi-vsignal { background: var(--dr-surface-soft); color: var(--dr-accent); }
+html .mi-vsignal[data-type="counterpoint"] { background: var(--dr-accent-soft); color: var(--dr-accent); }
+@keyframes dr-voice-speaking { 50% { opacity: .76; } }
+@media (prefers-reduced-motion: reduce) {
+  html [data-voice-state] :is(.voice-orb-core, .mi-orb-core) { animation: none; }
+}
+
 body.bg-gray-50,
 body.user-center-page {
   color: var(--dr-ink);
-  background-color: var(--dr-paper) !important;
-  background-image:
-    linear-gradient(rgba(23, 35, 59, 0.027) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(23, 35, 59, 0.027) 1px, transparent 1px),
-    radial-gradient(ellipse 90% 460px at 80% -120px, rgba(39, 69, 207, 0.055), transparent 70%),
-    linear-gradient(180deg, #f6f8fa 0%, var(--dr-paper) 620px) !important;
-  background-size: 28px 28px, 28px 28px, auto, auto !important;
-  background-attachment: fixed, fixed, scroll, scroll !important;
+  background: var(--dr-paper) !important;
 }
 .ambient-orb { display: none !important; }
 
@@ -306,7 +323,7 @@ nav.app-topbar #liveClock {
   border-color: var(--dr-line);
 }
 :is(nav.app-topbar, .uc-topbar) .nav-workspace-avatar-wrap {
-  background: linear-gradient(140deg, #4d68e0, var(--dr-accent));
+  background: var(--dr-accent, #23534a);
   border-radius: 7px;
 }
 
@@ -315,9 +332,7 @@ nav.app-topbar #liveClock {
 html .cs-hero-product,
 html .cs-home-concierge .cs-hero-product {
   background:
-    radial-gradient(circle 460px at var(--mx, 72%) var(--my, 18%), rgba(125, 149, 255, 0.1), transparent 70%),
-    radial-gradient(ellipse 70% 90% at 88% -20%, rgba(39, 69, 207, 0.28), transparent 60%),
-    linear-gradient(155deg, #1d2c4c 0%, #14213a 72%);
+    var(--dr-ink, #232b28);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--dr-radius-lg);
   box-shadow: inset 0 2px 0 var(--dr-brass), 0 24px 56px -28px rgba(20, 33, 58, 0.55);
@@ -939,7 +954,7 @@ html body.user-center-page #report-workspace .uc-report-toolbar .uc-report-toolb
 /* ---------- 12. 助手 / 招聘 / 设置 / 简历 ---------- */
 /* 共享工作区侧栏（个人中心 / 简历编辑器） */
 .uc-workspace-sidebar .uc-brand-mark {
-  background: linear-gradient(135deg, #1b2a47, var(--dr-accent));
+  background: var(--dr-ink, #232b28);
   border-radius: var(--dr-radius-sm);
 }
 .uc-workspace-sidebar .uc-brand-copy strong { color: var(--dr-ink); }
@@ -1151,14 +1166,49 @@ html nav.app-topbar .nav-item.active::after { background: var(--dr-accent); }
 html .fade-in { animation-fill-mode: both; }
 html body:has(.re-shell),
 html body.tr-page {
-  background-image:
-    linear-gradient(rgba(23, 35, 59, 0.027) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(23, 35, 59, 0.027) 1px, transparent 1px),
-    radial-gradient(ellipse 80% 420px at 85% -100px, rgba(39, 69, 207, 0.05), transparent 70%);
+  background-image: none;
   background-size: 28px 28px, 28px 28px, auto;
 }
 
-/* ---------- 13. 动效 ---------- */
+/* ---------- 13. 动效与无刷新切页 ---------- */
+@view-transition { navigation: auto; }
+
+.ws-section-switch {
+  animation: wsSectionSwitch 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes wsSectionSwitch {
+  from { opacity: 0.92; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.ws-jobs-host {
+  position: relative;
+  width: 100%;
+  min-height: calc(100vh - 76px);
+}
+.ws-jobs-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--dr-muted, #5c6b84);
+  font-size: 0.9rem;
+  pointer-events: none;
+}
+.ws-jobs-frame {
+  display: block;
+  width: 100%;
+  height: calc(100vh - 74px);
+  border: 0;
+  background: transparent;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+.ws-jobs-frame.is-ready { opacity: 1; }
+body.ws-jobs-active { overflow: hidden; }
+body.ws-jobs-active > main { padding-bottom: 0 !important; }
+body.ws-jobs-active #careerAssistantMascot { display: none; }
+
 /* Lenis 惯性滚动所需的基础规则 */
 html.lenis, html.lenis body { height: auto; }
 .lenis.lenis-smooth { scroll-behavior: auto !important; }

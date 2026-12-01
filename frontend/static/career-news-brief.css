@@ -409,12 +409,12 @@
   flex-shrink:0;
   margin:0 -22px 20px;
   overflow:hidden;
-  background:linear-gradient(125deg,#e1ebfa,#f0f5ff 57%,#dbe7f9);
+  background:var(--dr-surface-soft, #f6f6f2);
   color:var(--art-ink);
 }
 .nd-cover[data-art="ai"] {
   --art-ink:#7f80c7;
-  background:linear-gradient(125deg,#e8e6fa,#f3f1ff 55%,#e0e4fa);
+  background:var(--dr-surface-soft, #f6f6f2);
 }
 .nd-cover[data-art="hiring"] {
   --art-ink:#469c99;
@@ -615,7 +615,7 @@
 .nd-deck .nd-story--lead .nd-cover {
   --art-ink:#a9c7ff;
   height:210px;
-  background:radial-gradient(ellipse at 78% 35%,#426aa9 0%,transparent 60%),linear-gradient(125deg,#182d50,#2b4779);
+  background:var(--dr-ink, #232b28);
   color:var(--art-ink);
 }
 .nd-deck .nd-story--lead .nd-cover-grid {

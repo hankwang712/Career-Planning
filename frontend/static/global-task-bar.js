@@ -39,8 +39,8 @@
       @keyframes caPulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.8); } }
       .ca-task-meta { font-size: 11.5px; color: #cbd5e1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .ca-task-track { height: 5px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden; }
-      .ca-task-fill { height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, #38bdf8, #818cf8); transition: width 0.3s ease; }
-      .ca-task-bar[data-status="completed"] .ca-task-fill { background: linear-gradient(90deg, #10b981, #34d399); }
+      .ca-task-fill { height: 100%; width: 0; border-radius: 999px; background: #9fcabd; transition: width 0.3s ease; }
+      .ca-task-bar[data-status="completed"] .ca-task-fill { background: #78c098; }
       .ca-task-btns { display: flex; align-items: center; gap: 6px; flex: none; }
       .ca-task-btn { border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.08); color: #f8fafc; font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 7px; cursor: pointer; }
       .ca-task-btn:hover { background: rgba(255,255,255,0.18); }

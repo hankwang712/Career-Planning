@@ -472,7 +472,7 @@ svg {
     place-items:center;
     color:var(--accent);
     border:1px solid var(--line-strong);
-    background:radial-gradient(circle at 30% 20%,#dbeaff,transparent 80%);
+    background:var(--dr-surface-soft);
     border-radius:20px;
     transform:rotate(-5deg);
 }

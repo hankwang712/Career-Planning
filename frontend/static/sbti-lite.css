@@ -1,7 +1,7 @@
 .sbti-page {
     margin: 0;
     min-height: 100vh;
-    background: linear-gradient(180deg, #f8fafc 0%, #eef2ff 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
     color: #0f172a;
 }
 
@@ -33,7 +33,7 @@
     font-size: 0.72rem;
     letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: #6366f1;
+    color: var(--dr-accent, #23534a);
     font-weight: 700;
 }
 
@@ -79,7 +79,7 @@
     display: block;
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, #4f46e5, #7c3aed);
+    background: var(--dr-accent, #23534a);
     transition: width 0.2s ease;
 }
 
@@ -144,13 +144,13 @@
 }
 
 .sbti-btn.primary {
-    background: linear-gradient(135deg, #4f46e5, #7c3aed);
+    background: var(--dr-accent, #23534a);
     border-color: transparent;
     color: #ffffff;
 }
 
 .sbti-btn.secondary {
-    background: #eef2ff;
+    background: var(--dr-surface-soft, #f6f6f2);
     color: #3730a3;
     border-color: rgba(99, 102, 241, 0.25);
 }
@@ -182,7 +182,7 @@
     align-items: center;
     border-radius: 999px;
     background: rgba(79, 70, 229, 0.12);
-    color: #4338ca;
+    color: var(--dr-accent, #23534a);
     font-weight: 700;
     font-size: 0.82rem;
     min-height: 2rem;

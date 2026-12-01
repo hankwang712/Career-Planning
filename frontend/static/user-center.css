@@ -389,7 +389,7 @@
 }
 
 .uc-report-library-spark--b {
-    background: linear-gradient(135deg, #a78bfa, #7c3aed);
+    background: var(--dr-accent, #23534a);
 }
 
 .uc-report-library-spark--c {
@@ -580,7 +580,7 @@
 .uc-report-library-card-mark.tone-content {
     color: #9333ea;
     border-color: rgba(221, 214, 254, 0.92);
-    background: linear-gradient(135deg, #faf5ff 0%, #ede9fe 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
 }
 
 .uc-report-library-card-mark.tone-strategy {
@@ -2747,7 +2747,7 @@
 .lp-level-tag {
     font-size: 0.7rem;
     font-weight: 700;
-    color: #7c3aed;
+    color: var(--dr-accent, #23534a);
     background: rgba(124,58,237,0.1);
     border: 1px solid rgba(124,58,237,0.22);
     border-radius: 6px;
@@ -2769,7 +2769,7 @@
 }
 .lp-xp-fill {
     height: 100%;
-    background: linear-gradient(90deg, #6366f1, #8b5cf6);
+    background: var(--dr-accent, #23534a);
     border-radius: 99px;
     transition: width 0.5s ease;
 }
@@ -2781,7 +2781,7 @@
     font-size: 0.88rem;
     font-weight: 700;
     color: #fff;
-    background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+    background: var(--dr-accent, #23534a);
     border: none;
     border-radius: 12px;
     cursor: pointer;
@@ -2830,12 +2830,12 @@
     display: block;
     transition: background 0.2s;
 }
-.lp-week-day.done .lp-week-dot { background: #6366f1; }
+.lp-week-day.done .lp-week-dot { background: var(--dr-accent, #23534a); }
 .lp-week-day.today .lp-week-dot {
     outline: 2px solid #6366f1;
     outline-offset: 1px;
 }
-.lp-week-day.today.done .lp-week-dot { background: #6366f1; }
+.lp-week-day.today.done .lp-week-dot { background: var(--dr-accent, #23534a); }
 .lp-week-day.future .lp-week-dot {
     background: #f8fafc;
     border: 1px dashed #cbd5e1;
@@ -2844,7 +2844,7 @@
     font-size: 0.61rem;
     color: #94a3b8;
 }
-.lp-week-day.today .lp-week-label { color: #6366f1; font-weight: 700; }
+.lp-week-day.today .lp-week-label { color: var(--dr-accent, #23534a); font-weight: 700; }
 
 /* Heatmap */
 .lp-section-label {
@@ -2866,7 +2866,7 @@
     background: #e9f0f8;
     transition: background 0.2s;
 }
-.lp-heatmap-cell.active { background: #6366f1; }
+.lp-heatmap-cell.active { background: var(--dr-accent, #23534a); }
 
 /* Badges */
 .lp-badge-grid {
@@ -2898,7 +2898,7 @@
     text-align: center;
     line-height: 1.2;
 }
-.lp-badge-item.unlocked .lp-badge-name { color: #4f46e5; font-weight: 600; }
+.lp-badge-item.unlocked .lp-badge-name { color: var(--dr-accent, #23534a); font-weight: 600; }
 
 /* Right plan board */
 .lp-plan-board { padding: 1.5rem; }
@@ -3136,7 +3136,7 @@
     font-weight: 600;
     line-height: 1;
     white-space: nowrap;
-    background: #eef2ff;
+    background: var(--dr-surface-soft, #f6f6f2);
     color: #1e3a8a;
     border: 1px solid rgba(37, 99, 235, 0.14);
 }
@@ -3730,7 +3730,7 @@
     justify-content: center;
     font-size: 20px;
     flex-shrink: 0;
-    background: linear-gradient(135deg,#4f46e5,#0ea5e9);
+    background: var(--dr-accent, #23534a);
     color: white;
 }
 .cr-module-purple .cr4-module-icon { background: linear-gradient(135deg,#4F46E5,#818CF8); }
@@ -3773,7 +3773,7 @@
 .cr4-polish-btn {
     border: 1px solid #c7d2fe;
     border-radius: 8px;
-    background: #eef2ff;
+    background: var(--dr-surface-soft, #f6f6f2);
     color: #3730a3;
     padding: 7px 11px;
     font-size: 12px;
@@ -3861,7 +3861,7 @@
     margin-bottom: 4px;
     color: #1e293b;
 }
-.cr4-ac-purple .cr4-stat-value { color: #4F46E5; }
+.cr4-ac-purple .cr4-stat-value { color: var(--dr-accent, #23534a); }
 .cr4-ac-blue   .cr4-stat-value { color: #0EA5E9; }
 .cr4-ac-amber  .cr4-stat-value { color: #F59E0B; }
 .cr4-ac-green  .cr4-stat-value { color: #10B981; }
@@ -4013,7 +4013,7 @@
 }
 .cr4-badge-green  { background: rgba(16,185,129,0.12);  color: #059669; }
 .cr4-badge-blue   { background: rgba(14,165,233,0.12);  color: #0284c7; }
-.cr4-badge-purple { background: rgba(79,70,229,0.12);   color: #4338ca; }
+.cr4-badge-purple { background: rgba(79,70,229,0.12);   color: var(--dr-accent, #23534a); }
 .cr4-badge-amber  { background: rgba(245,158,11,0.12);  color: #d97706; }
 .cr4-badge-red    { background: rgba(239,68,68,0.12);   color: #dc2626; }
 .cr4-badge-muted  { background: rgba(148,163,184,0.12); color: #64748b; }
@@ -4062,7 +4062,7 @@
 }
 .cr4-track-card:hover { box-shadow: 0 4px 12px rgba(15,23,42,0.08); }
 .cr4-track-primary {
-    border-color: #4F46E5;
+    border-color: var(--dr-accent, #23534a);
     background: rgba(79,70,229,0.04);
 }
 .cr4-track-priority {
@@ -4073,7 +4073,7 @@
     margin-bottom: 6px;
     color: #94a3b8;
 }
-.cr4-track-primary .cr4-track-priority { color: #4F46E5; }
+.cr4-track-primary .cr4-track-priority { color: var(--dr-accent, #23534a); }
 .cr4-track-name {
     font-size: 14px;
     font-weight: 600;
@@ -4197,7 +4197,7 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    color: #4F46E5;
+    color: var(--dr-accent, #23534a);
     margin-bottom: 3px;
 }
 .cr4-timeline-title {
@@ -4227,7 +4227,7 @@
     padding: 3px 9px;
     border-radius: 12px;
     background: rgba(79,70,229,0.08);
-    color: #4F46E5;
+    color: var(--dr-accent, #23534a);
     font-weight: 500;
 }
 
@@ -4379,7 +4379,7 @@
 .cr4-module-detail summary {
     font-size: 13px;
     font-weight: 600;
-    color: #4f46e5;
+    color: var(--dr-accent, #23534a);
     cursor: pointer;
     padding: 4px 0;
     user-select: none;
@@ -4438,7 +4438,7 @@
     background: #f1f5f9;
     padding: 2px 5px;
     border-radius: 4px;
-    color: #4f46e5;
+    color: var(--dr-accent, #23534a);
 }
 .cr4-module-markdown pre code { background: none; padding: 0; color: inherit; }
 .cr4-module-markdown pre {
@@ -4610,7 +4610,7 @@
     width: 4px;
     min-height: 100%;
     border-radius: 999px;
-    background: linear-gradient(180deg, #6366f1 0%, #8b5cf6 100%);
+    background: var(--dr-accent, #23534a);
 }
 
 .career-report-main .crdoc-kicker,
@@ -4733,7 +4733,7 @@
 
 .uc-report-view-btn.active {
     background: #ffffff;
-    color: #6366f1;
+    color: var(--dr-accent, #23534a);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 4px 12px rgba(0, 0, 0, 0.04);
 }
 
@@ -4749,7 +4749,7 @@
 
 .career-report-primary-btn {
     border: 1px solid transparent;
-    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+    background: var(--dr-accent, #23534a);
     color: #ffffff;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 6px 16px rgba(99, 102, 241, 0.22);
 }
@@ -4817,7 +4817,7 @@
 
 .career-report-main .crdoc-nav-btn.active {
     background: #ffffff;
-    color: #6366f1;
+    color: var(--dr-accent, #23534a);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 4px 12px rgba(0, 0, 0, 0.04);
 }
 
@@ -4865,7 +4865,7 @@
     width: 3px;
     min-height: 100%;
     border-radius: 999px;
-    background: linear-gradient(180deg, #6366f1 0%, #8b5cf6 100%);
+    background: var(--dr-accent, #23534a);
 }
 
 .career-report-main .crdoc-section-head h3,
@@ -5106,7 +5106,7 @@
 
 .career-report-main .crdoc-time-pill {
     background: rgba(99, 102, 241, 0.1);
-    color: #6366f1;
+    color: var(--dr-accent, #23534a);
 }
 
 .career-report-main .crdoc-progress {
@@ -5120,7 +5120,7 @@
     display: block;
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, #6366f1 0%, #8b5cf6 100%);
+    background: var(--dr-accent, #23534a);
     transform-origin: left center;
     animation: crdocBarIn 0.8s ease both;
 }
@@ -5172,11 +5172,11 @@
 }
 
 .career-report-main .crdoc-trend-step.active {
-    color: #6366f1;
+    color: var(--dr-accent, #23534a);
 }
 
 .career-report-main .crdoc-trend-step.active i {
-    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+    background: var(--dr-accent, #23534a);
 }
 
 .career-report-main .crdoc-trend-step em {
@@ -5232,7 +5232,7 @@
     width: 8px;
     height: 8px;
     border-radius: 999px;
-    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+    background: var(--dr-accent, #23534a);
 }
 
 .career-report-main .crdoc-cloud-chip.warn {
@@ -5354,7 +5354,7 @@
 
 .career-report-main .crdoc-step-item.current .crdoc-step-node span {
     border: none;
-    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+    background: var(--dr-accent, #23534a);
     color: #ffffff;
 }
 
@@ -5390,7 +5390,7 @@
 }
 
 .career-report-main .crdoc-stage-node.active::before {
-    background: linear-gradient(90deg, #6366f1 0%, #8b5cf6 100%);
+    background: var(--dr-accent, #23534a);
 }
 
 .career-report-main .crdoc-stage-node span {
@@ -5467,7 +5467,7 @@
 
 .career-report-feedback-pill.active {
     border-color: transparent;
-    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+    background: var(--dr-accent, #23534a);
     color: #ffffff;
 }
 
@@ -5490,11 +5490,11 @@
 
 .career-report-main a,
 .career-report-main em {
-    color: #6366f1;
+    color: var(--dr-accent, #23534a);
 }
 
 .career-report-main a:hover {
-    color: #4f46e5;
+    color: var(--dr-accent, #23534a);
 }
 
 @keyframes crdocBarIn {
@@ -5654,7 +5654,7 @@
 }
 
 .career-report-main .cr4-progress-fill {
-    background: linear-gradient(90deg, #6366f1 0%, #8b5cf6 100%);
+    background: var(--dr-accent, #23534a);
 }
 
 /* Career report reader refresh */
@@ -5693,7 +5693,7 @@
     bottom: 0.15rem;
     width: 3px;
     border-radius: 999px;
-    background: linear-gradient(180deg, #2dd4bf 0%, #6366f1 100%);
+    background: var(--dr-accent, #23534a);
     opacity: 0.92;
 }
 
@@ -5760,7 +5760,7 @@
 }
 
 .uc-report-workbench .uc-report-toolbar .uc-report-toolbar-btn--ai .uc-btn-ico {
-    background: linear-gradient(145deg, #ecfdf5 0%, #d1fae5 55%, #e0e7ff 100%);
+    background: var(--dr-surface-soft, #f6f6f2);
     color: #0d9488;
 }
 
@@ -6337,7 +6337,7 @@
 }
 
 .career-report-main .career-report-md-prose .career-report-md-ol li::marker {
-    color: #6366f1;
+    color: var(--dr-accent, #23534a);
     font-weight: 600;
 }
 
@@ -6420,7 +6420,7 @@
     font-size: 0.88em;
     background: rgba(241, 245, 249, 0.95);
     border: 1px solid rgba(226, 232, 240, 0.9);
-    color: #4338ca;
+    color: var(--dr-accent, #23534a);
 }
 
 .career-report-main .career-report-md-prose .career-report-md-pre {

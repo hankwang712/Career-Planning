@@ -675,8 +675,6 @@
         return;
       }
 
-      const art = element("div", "", "career-continue-art");
-      art.setAttribute("aria-hidden", "true");
       const content = element("div", "", "career-continue-content");
       const title = summary.current_goal || next?.title || "本周计划";
       if (progress?.phase) {
@@ -723,7 +721,7 @@
         actions.append(button);
       }
       content.append(actions);
-      container.replaceChildren(content, art);
+      container.replaceChildren(content);
       container.hidden = false;
       if (restoreFocus) actions.querySelector('[aria-haspopup="dialog"], button')?.focus();
     } catch {
