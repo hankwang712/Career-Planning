@@ -12,45 +12,49 @@
     <p id="miNotice" class="mi-notice" role="status" hidden></p>
 
     <section id="miSetup" class="mi-studio" aria-labelledby="miTitle">
+        <div class="mi-studio-main">
         <section class="mi-studio-hero" aria-labelledby="miHeroTitle">
             <div class="mi-studio-hero-copy">
-                <h2 id="miHeroTitle">今天，<span>来进行一次实战。</span></h2>
-                <p>从真实经历出发，练习表达、应对追问，为下一次面试做好准备。</p>
-                <button type="button" class="mi-button mi-studio-start" id="miQuickStart">快速开始 <span aria-hidden="true">↗</span></button>
+                <h2 id="miHeroTitle">像真实面试一样练习</h2>
+                <p>与 AI 面试官自然对话，练习表达、理清思路，<br class="mi-hero-break">把每一次回答变成进步。</p>
+                <button type="button" class="mi-button mi-studio-start" id="miQuickStart">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6"/></svg>
+                    开始面试 <span aria-hidden="true">›</span>
+                </button>
             </div>
             <div class="mi-studio-art" aria-hidden="true">
-                <div class="mi-studio-orbit"></div>
+                <img src="{{ url_for('static', filename='assets/interview-studio.webp') }}" alt="" width="1200" height="800" decoding="async">
                 <div class="mi-studio-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
             </div>
         </section>
 
         <section class="mi-studio-goals" aria-labelledby="miGoalsTitle">
-            <h2 id="miGoalsTitle">选择你的训练目标</h2>
+            <h2 id="miGoalsTitle">选择你的训练场景</h2>
             <div class="mi-goal-grid">
-                <button class="mi-goal" type="button" data-goal="explore" aria-controls="miSetupForm" aria-expanded="false">
-                    <span class="mi-goal-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg></span>
-                    <span class="mi-goal-copy"><strong>我还不知道适合什么岗位</strong><span>从课程、竞赛或社团经历出发，探索可能的职业方向。</span></span>
-                    <span class="mi-goal-arrow" aria-hidden="true">↗</span>
+                <button class="mi-goal" type="button" data-goal="quick">
+                    <span class="mi-goal-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m13 2-8 11h6l-1 9 9-12h-7z"/></svg></span>
+                    <span class="mi-goal-copy"><strong>快速模拟</strong><span>直接开始，练习常见面试问题。</span></span>
+                    <span class="mi-goal-arrow" aria-hidden="true">›</span>
                 </button>
                 <button class="mi-goal" type="button" data-goal="mock" aria-controls="miSetupForm" aria-expanded="false">
-                    <span class="mi-goal-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M3 13h18m-11 0v2h4v-2"/></svg></span>
-                    <span class="mi-goal-copy"><strong>我正在准备一场真实面试</strong><span>围绕目标公司和岗位，练习回答招聘面试中的问题。</span></span>
-                    <span class="mi-goal-arrow" aria-hidden="true">↗</span>
+                    <span class="mi-goal-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="m12 12 8-8"/></svg></span>
+                    <span class="mi-goal-copy"><strong>目标岗位</strong><span>围绕目标公司与岗位要求训练。</span></span>
+                    <span class="mi-goal-arrow" aria-hidden="true">›</span>
                 </button>
                 <button class="mi-goal" type="button" data-goal="project" aria-controls="miSetupForm" aria-expanded="false">
-                    <span class="mi-goal-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v6M14 3v5h4M7 3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5M8 9h3m-3 4h2m-2 4h2"/><circle cx="16" cy="16" r="3"/><path d="m18.2 18.2 2.8 2.8"/></svg></span>
-                    <span class="mi-goal-copy"><strong>我想深挖自己的项目经历</strong><span>用追问说清个人贡献、关键取舍和成果证据。</span></span>
-                    <span class="mi-goal-arrow" aria-hidden="true">↗</span>
+                    <span class="mi-goal-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5m-18 4 9 5 9-5"/></svg></span>
+                    <span class="mi-goal-copy"><strong>经历深挖</strong><span>说清项目贡献、关键取舍和成果。</span></span>
+                    <span class="mi-goal-arrow" aria-hidden="true">›</span>
+                </button>
+                <button class="mi-goal" type="button" data-goal="explore" aria-controls="miSetupForm" aria-expanded="false">
+                    <span class="mi-goal-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg></span>
+                    <span class="mi-goal-copy"><strong>职业探索</strong><span>从真实经历出发，发现感兴趣的方向。</span></span>
+                    <span class="mi-goal-arrow" aria-hidden="true">›</span>
                 </button>
                 <button class="mi-goal" type="button" data-goal="case" aria-controls="miSetupForm" aria-expanded="false">
-                    <span class="mi-goal-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4v16h16M8 16v-4m4 4V8m4 8v-6m4 6V5"/></svg></span>
-                    <span class="mi-goal-copy"><strong>我想体验真实的工作任务</strong><span>阅读业务案例、数据或代码，现场给出处理方案。</span></span>
-                    <span class="mi-goal-arrow" aria-hidden="true">↗</span>
-                </button>
-                <button class="mi-goal" type="button" data-goal="retry">
-                    <span class="mi-goal-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg></span>
-                    <span class="mi-goal-copy"><strong>我想改善上一次面试表现</strong><span>回看回答依据，从薄弱题目开始专项重练。</span></span>
-                    <span class="mi-goal-arrow" aria-hidden="true">↗</span>
+                    <span class="mi-goal-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span>
+                    <span class="mi-goal-copy"><strong>场景实战</strong><span>阅读案例、数据或代码，现场解题。</span></span>
+                    <span class="mi-goal-arrow" aria-hidden="true">›</span>
                 </button>
             </div>
         </section>
@@ -109,10 +113,50 @@
             <div class="mi-actions"><button class="mi-button mi-primary" type="submit">开始练习</button></div>
         </form>
 
-        <section id="miContinue" class="mi-card mi-studio-continue" aria-labelledby="miContinueTitle" hidden>
-            <div><h2 id="miContinueTitle"></h2><p id="miContinueInfo"></p></div>
-            <button type="button" class="mi-button mi-secondary" id="miContinueAction"></button>
+        <section id="miContinue" class="mi-studio-continue" aria-labelledby="miContinueTitle" hidden>
+            <h2 id="miContinueTitle"></h2>
+            <button type="button" class="mi-continue-row" id="miContinueAction">
+                <span class="mi-continue-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9 5 11 7-11 7z"/></svg></span>
+                <span class="mi-continue-copy"><strong id="miContinueName"></strong><span id="miContinueInfo"></span></span>
+                <span class="mi-continue-progress" id="miContinueProgress" hidden>
+                    <span id="miContinueProgressLabel"></span>
+                    <progress id="miContinueBar" max="1" value="0" aria-label="练习进度"></progress>
+                </span>
+                <span class="mi-continue-arrow" aria-hidden="true">›</span>
+            </button>
         </section>
+        </div>
+
+        <aside class="mi-studio-side" aria-label="练习与成长">
+            <section class="mi-studio-panel mi-growth-panel" aria-labelledby="miGrowthTitle">
+                <div class="mi-panel-head">
+                    <h2 id="miGrowthTitle">我的面试成长</h2>
+                    <button class="mi-panel-link" type="button" id="miGrowthHistory" aria-label="查看练习记录">›</button>
+                </div>
+                <p id="miGrowthEmpty" class="mi-panel-empty">完成一次练习后，这里会显示你的复盘表现。</p>
+                <svg id="miGrowthChart" class="mi-growth-chart" viewBox="0 0 264 70" role="img" hidden>
+                    <defs><linearGradient id="miGrowthFill" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#9087ee" stop-opacity=".31"/><stop offset="1" stop-color="#9087ee" stop-opacity="0"/></linearGradient></defs>
+                    <path id="miGrowthArea" fill="url(#miGrowthFill)"/>
+                    <polyline id="miGrowthLine" fill="none" stroke="#6554c9" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+                    <circle id="miGrowthPoint" r="3.5" fill="#6554c9"/>
+                </svg>
+                <div class="mi-growth-result" id="miGrowthResult" hidden>
+                    <span id="miGrowthMeta">最近综合表现</span>
+                    <div><strong id="miGrowthScore"></strong><span>分</span><span id="miGrowthDelta" class="mi-growth-delta" hidden></span></div>
+                </div>
+            </section>
+            <section class="mi-studio-panel" aria-labelledby="miPlanTitle">
+                <div class="mi-panel-head"><h2 id="miPlanTitle">我的训练计划</h2></div>
+                <p id="miPlanEmpty" class="mi-panel-empty">在面试复盘里添加提升任务，训练计划会显示在这里。</p>
+                <ul id="miPlanTasks" class="mi-plan-tasks" hidden></ul>
+            </section>
+            <button type="button" class="mi-plan-action" id="miPlanAction" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4m8-4v4M4 10h16m-12 4h3m2 3h3"/></svg>
+                <span><strong id="miPlanActionTitle">制定面试提升计划</strong><small id="miPlanActionInfo">从复盘里选一道题，添加提升任务。</small></span>
+                <span class="mi-plan-arrow" aria-hidden="true">›</span>
+            </button>
+            <button type="button" class="mi-link mi-studio-retry" id="miStudioRetry" hidden>专项重练 <span aria-hidden="true">›</span></button>
+        </aside>
     </section>
 
     <section id="miRoom" class="mi-grid mi-room" aria-label="面试间" hidden>

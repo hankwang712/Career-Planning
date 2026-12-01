@@ -7,7 +7,7 @@
   const serverAsr = app.dataset.serverAsr === "1";
   const views = { setup: byId("miSetup"), room: byId("miRoom"), report: byId("miReport"), history: byId("miHistory") };
   const titles = { setup: "面试练习", room: "面试间", report: "面试复盘", history: "练习记录" };
-  const goalLabels = { explore: "职业探索", mock: "求职面试", project: "项目深挖", case: "岗位实战" };
+  const goalLabels = { quick: "快速模拟", explore: "职业探索", mock: "目标岗位", project: "经历深挖", case: "场景实战" };
   const setupForm = byId("miSetupForm");
   const goalButtons = [...app.querySelectorAll("[data-goal]")];
   let selectedGoal = null;
@@ -910,20 +910,85 @@
     acceptInterview(await request(`/${item.session}/answers/${item.question}/retry`, "POST"));
   }
 
-  function updateStudio(data) {
+  function renderStudioGrowth(sessions) {
+    const scores = sessions.filter((item) => item.completed && Number.isFinite(item.score))
+      .slice(0, 7).map((item) => item.score).reverse();
+    const chart = byId("miGrowthChart");
+    const result = byId("miGrowthResult");
+    chart.toggleAttribute("hidden", !scores.length);
+    result.hidden = !scores.length;
+    byId("miGrowthEmpty").hidden = Boolean(scores.length);
+    if (!scores.length) return;
+
+    const points = scores.map((score, index) => [scores.length === 1 ? 132 : 4 + 256 * index / (scores.length - 1),
+      63 - score * .56]);
+    const latest = scores.at(-1);
+    const [x, y] = points.at(-1);
+    const line = points.map((point) => point.join(","));
+    const delta = byId("miGrowthDelta");
+    chart.setAttribute("aria-label", `近 ${scores.length} 次已评分练习，从早到晚 ${scores.join("、")} 分`);
+    byId("miGrowthLine").setAttribute("points", line.join(" "));
+    byId("miGrowthArea").setAttribute("d", points.length > 1 ? `M ${line.join(" L ")} L ${x},70 L 4,70 Z` : "");
+    byId("miGrowthPoint").setAttribute("cx", x);
+    byId("miGrowthPoint").setAttribute("cy", y);
+    byId("miGrowthScore").textContent = latest;
+    delta.hidden = scores.length < 2;
+    if (!delta.hidden) {
+      const change = latest - scores.at(-2);
+      delta.textContent = change === 0 ? "与上次持平" : `较上次 ${change > 0 ? "+" : ""}${change}`;
+      delta.toggleAttribute("data-positive", change > 0);
+    }
+  }
+
+  function renderStudioPlan(tasks) {
+    const list = byId("miPlanTasks");
+    list.hidden = !tasks.length;
+    byId("miPlanEmpty").hidden = Boolean(tasks.length);
+    list.replaceChildren(...tasks.map((task) => {
+      const row = el("li");
+      const action = button("", () => openSession(task.session, task.question), "mi-plan-task");
+      action.toggleAttribute("data-done", task.done);
+      const mark = el("span", task.done ? "✓" : "", "mi-task-mark");
+      const arrow = el("span", "›");
+      mark.setAttribute("aria-label", task.done ? "已完成" : "进行中");
+      arrow.setAttribute("aria-hidden", "true");
+      action.append(mark, el("span", task.title, "mi-task-name"), arrow);
+      row.append(action);
+      return row;
+    }));
+  }
+
+  function updateStudio(history) {
+    const data = history.studio || {};
     const role = setupForm.elements.role;
     if (!setupForm.hidden && !role.disabled && role.value === (studio.role || "")) {
       role.value = data?.role || "";
     }
-    studio = data || {};
+    studio = data;
+    renderStudioGrowth(history.sessions);
+    renderStudioPlan(studio.tasks || []);
+    byId("miPlanAction").hidden = false;
+    byId("miPlanActionTitle").textContent = studio.latest ? "制定面试提升计划" : "开始第一次练习";
+    byId("miPlanActionInfo").textContent = studio.latest ? "从复盘里选一道题，添加提升任务。" : "练习结束后，从复盘中制定提升计划。";
+    byId("miStudioRetry").hidden = !history.mistakes.length;
     const item = studio.active || studio.latest;
     const card = byId("miContinue");
     card.hidden = !item;
     if (item) {
       const retry = !studio.active && studio.retry;
-      byId("miContinueTitle").textContent = studio.active ? "继续上一次训练" : "上一次练习";
-      byId("miContinueInfo").textContent = retry ? `${practiceName(item)} · 待重练：${retry.text}` : practiceName(item);
-      byId("miContinueAction").textContent = studio.active ? "继续练习" : retry ? "专项重练" : "查看复盘";
+      const date = new Date(item.created * 1000).toLocaleDateString("zh-CN", { month: "long", day: "numeric" });
+      const action = studio.active ? "继续练习" : retry ? "专项重练" : "查看复盘";
+      byId("miContinueTitle").textContent = studio.active ? "继续上次的练习" : "上一次练习";
+      byId("miContinueName").textContent = practiceName(item);
+      byId("miContinueInfo").textContent = retry ? `${date} · 待重练：${retry.text}` : date;
+      byId("miContinueAction").setAttribute("aria-label", `${action} · ${practiceName(item)}`);
+      byId("miContinueProgress").hidden = !studio.active || !item.total;
+      if (studio.active && item.total) {
+        byId("miContinueProgressLabel").textContent = `已答 ${item.answered} / ${item.total}`;
+        const progress = byId("miContinueBar");
+        progress.max = item.total;
+        progress.value = item.answered;
+      }
     }
     if (!setupForm.hidden) updateSetupContext();
   }
@@ -932,7 +997,7 @@
     const version = ++studioRequest;
     try {
       const history = await request();
-      if (version === studioRequest) updateStudio(history.studio);
+      if (version === studioRequest) updateStudio(history);
     } catch {
       // History can be loaded explicitly after the workspace finishes signing in.
     }
@@ -941,7 +1006,7 @@
   async function loadHistory(data) {
     const version = ++studioRequest;
     const history = data || await request();
-    if (version === studioRequest) updateStudio(history.studio);
+    if (version === studioRequest) updateStudio(history);
     const sessions = byId("miHistoryList");
     const mistakes = byId("miMistakes");
     sessions.replaceChildren();
@@ -976,8 +1041,17 @@
     }
   }
 
-  function openSession(id) {
-    return perform("正在打开练习…", async () => acceptInterview(await request(`/${encodeURIComponent(id)}`)));
+  function openSession(id, growthQuestion) {
+    return perform("正在打开练习…", async () => {
+      acceptInterview(await request(`/${encodeURIComponent(id)}`));
+      if (growthQuestion !== undefined) {
+        const review = growthQuestion ? byId(`miReview-${growthQuestion}`) :
+          views.report.querySelector(".mi-review[id]");
+        const details = review?.querySelector("details.mi-growth");
+        if (details) details.open = true;
+        review?.focus();
+      }
+    });
   }
 
   function navTo(name) {
@@ -1034,34 +1108,48 @@
   }
 
   function startPractice(data) {
-    return perform(data.questions?.length ? "正在创建练习…" : "AI 正在准备练习…", async () => {
+    return perform(data.goal === "quick" || data.questions?.length ? "正在创建练习…" : "AI 正在准备练习…", async () => {
       acceptInterview(await request("", "POST", data));
     });
+  }
+
+  async function quickPractice() {
+    const previous = interview?.id;
+    await startPractice({ goal: "quick", count: 3, difficulty: "入门", style: "温和引导" });
+    const id = interview?.id;
+    if (!id || id === previous || !byId("miVoiceToggle")) return;
+    const permission = await navigator.permissions?.query({ name: "microphone" }).catch(() => null);
+    if (permission?.state === "granted" && interview?.id === id && workspaceVisible() && !views.room.hidden) {
+      byId("miVoiceToggle").click();
+    }
   }
 
   for (const node of goalButtons) {
     node.addEventListener("click", () => {
       const goal = node.dataset.goal;
-      if (goal === "retry") {
-        perform("正在查找可重练的题目…", async () => {
-          const history = await request();
-          if (history.studio?.retry) await openRetry(history.studio.retry);
-          else {
-            await loadHistory(history);
-            show("history");
-          }
-        });
-      } else {
-        selectGoal(goal === selectedGoal ? null : goal, node);
-      }
+      if (goal === "quick") quickPractice();
+      else selectGoal(goal === selectedGoal ? null : goal, node);
     });
   }
   byId("miCloseSetup").addEventListener("click", () => {
     selectGoal(null, goalButtons.find((node) => node.dataset.goal === selectedGoal));
   });
-  byId("miQuickStart").addEventListener("click", () => startPractice({
-    goal: "explore", count: 3, difficulty: "入门", style: "温和引导",
-  }));
+  byId("miQuickStart").addEventListener("click", quickPractice);
+  byId("miGrowthHistory").addEventListener("click", () => navTo("history"));
+  byId("miPlanAction").addEventListener("click", () => {
+    if (studio.latest) openSession(studio.latest.id, studio.retry?.question ?? null);
+    else quickPractice();
+  });
+  byId("miStudioRetry").addEventListener("click", () => {
+    perform("正在查找可重练的题目…", async () => {
+      const history = await request();
+      if (history.studio?.retry) await openRetry(history.studio.retry);
+      else {
+        await loadHistory(history);
+        show("history");
+      }
+    });
+  });
   byId("miContinueAction").addEventListener("click", () => {
     if (studio.active) openSession(studio.active.id);
     else if (studio.retry) retryQuestion(studio.retry);

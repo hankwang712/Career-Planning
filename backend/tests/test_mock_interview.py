@@ -6,6 +6,19 @@ import json
 from services import llm_env, mock_interview
 
 
+def test_quick_practice_starts_without_model_or_setup(make_account, monkeypatch):
+    account = make_account("quick-studio")
+    monkeypatch.setattr(llm_env, "chat_runtime", lambda: ("", "", ""))
+
+    response = account.post(mock_interview.API, json={"goal": "quick"})
+    assert response.status_code == 201
+    practice = response.get_json()
+    assert practice["goal"] == "quick"
+    assert practice["role"] == "快速模拟" and practice["total"] == 3
+    assert "自我介绍" in practice["questions"][0]["text"]
+    assert not practice["has_resume"]
+
+
 def test_studio_goals_and_persisted_case_material(make_account, monkeypatch):
     account = make_account("interview-studio")
     outsider = make_account("other-studio")

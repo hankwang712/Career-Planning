@@ -38,11 +38,17 @@ _ACTION_DEFAULTS = {
 }
 _TRIVIAL_DELIVERABLES = {"done", "ok", "yes", "test", "已完成", "完成", "做好了", "无", "暂无", "略"}
 STUDIO_GOALS = {
+    "quick": "快速模拟",
     "explore": "职业探索",
     "mock": "求职面试",
     "project": "项目深挖",
     "case": "岗位实战",
 }
+QUICK_QUESTIONS = (
+    ("请做个简短的自我介绍，也可以聊聊你想尝试的工作方向。", "自我介绍", ["表达重点", "动机与方向"]),
+    ("请挑一段让你有收获的经历，讲讲你负责了什么，结果怎么样。", "经历表达", ["个人贡献", "结果证据"]),
+    ("说说你遇到过的一个困难。你是怎么处理的，如果再做一次会改变什么？", "解决问题", ["行动依据", "复盘改进"]),
+)
 PLAN_PROMPT = """你是求职模拟面试官。根据输入的岗位、公司、JD、简历、面试类型和难度，
 生成指定数量的中文面试问题。每题只考一个重点，问题不能重复；逐步提高深度。
 技术面覆盖岗位所需的知识和取舍，行为面用具体经历考查协作和结果，综合面兼顾两者。
@@ -553,13 +559,22 @@ def create_blueprint(current_user, login_required, runtime, resume_source):
             (item for item in mistakes if latest_completed and item["session"] == latest_completed["id"]),
             key=lambda item: item["score"], default=None,
         )
+        completed_ids = {state["id"] for state in states if state["completed"]}
+        tasks = [
+            {"title": item["title"], "done": item.get("status") == "done",
+             "session": item["source_session"], "question": item["source_question"]}
+            for item in tracker.get("plan_items", [])
+            if item.get("source_type") == "mock_interview" and item.get("source_session") in completed_ids
+            and item.get("source_question") and item.get("title")
+        ]
         return jsonify(
             sessions=[_summary(state) for state in states[:50]],
             mistakes=mistakes[:30],
             studio={"role": target_role, "has_resume": bool(source.get("text") or source.get("structured_profile")),
                     "resume_name": _text(source.get("name"), 160),
                     "active": next((_summary(state) for state in states if not state["completed"]), None),
-                    "latest": _summary(latest_completed) if latest_completed else None, "retry": latest_mistake},
+                    "latest": _summary(latest_completed) if latest_completed else None, "retry": latest_mistake,
+                    "tasks": sorted(tasks, key=lambda item: item["done"])[:3]},
         )
 
     @blueprint.post(API)
@@ -569,7 +584,7 @@ def create_blueprint(current_user, login_required, runtime, resume_source):
         goal = _text(data.get("goal"), 20)
         if goal and goal not in STUDIO_GOALS:
             abort(400, "请选择有效的训练目标。")
-        role = _text(data.get("role"), 120) or (STUDIO_GOALS[goal] if goal in ("explore", "project") else "")
+        role = _text(data.get("role"), 120) or (STUDIO_GOALS[goal] if goal in ("quick", "explore", "project") else "")
         if not role:
             abort(400, "请填写目标岗位。")
         count = data.get("count", 5)
@@ -604,6 +619,8 @@ def create_blueprint(current_user, login_required, runtime, resume_source):
             abort(400, "岗位实战会根据案例材料自动出题。")
         if supplied:
             questions = [_question(text, "自定义", []) for text in dict.fromkeys(supplied)]
+        elif goal == "quick":
+            questions = [_question(text, category, criteria) for text, category, criteria in QUICK_QUESTIONS[:count]]
         else:
             plan = ask(PLAN_PROMPT, setup, 4000 if goal == "case" else 2700)
             if goal == "case":
