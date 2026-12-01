@@ -3,72 +3,116 @@
 <div class="mi-wrap mi-main" id="miApp" data-api="{{ url_for('mock_interview.history') }}"
      data-dimensions="{{ mock_interview.dimensions|tojson|forceescape }}" data-server-asr="{{ '1' if server_asr else '0' }}">
     <div class="mi-main-head">
-        <h1 id="miTitle" tabindex="-1">AI 模拟面试</h1>
+        <h1 id="miTitle" tabindex="-1">面试练习</h1>
         <nav class="mi-tabs" aria-label="面试功能">
-            <button type="button" data-view="setup" aria-current="page">新建面试</button>
+            <button type="button" data-view="setup" aria-current="page">训练中心</button>
             <button type="button" data-view="history">练习记录</button>
         </nav>
     </div>
     <p id="miNotice" class="mi-notice" role="status" hidden></p>
 
-    <section id="miSetup" class="mi-grid" aria-labelledby="miTitle">
-        <form id="miSetupForm" class="mi-card mi-form">
-            <h2>配置面试</h2>
-            <div class="mi-fields">
-                <label>目标岗位 <span aria-hidden="true">*</span>
-                    <input name="role" maxlength="120" placeholder="例如：数据分析师" required>
+    <section id="miSetup" class="mi-studio" aria-labelledby="miTitle">
+        <section class="mi-studio-hero" aria-labelledby="miHeroTitle">
+            <div class="mi-studio-hero-copy">
+                <h2 id="miHeroTitle">今天，<span>来进行一次实战。</span></h2>
+                <p>从真实经历出发，练习表达、应对追问，为下一次面试做好准备。</p>
+                <button type="button" class="mi-button mi-studio-start" id="miQuickStart">快速开始 <span aria-hidden="true">↗</span></button>
+            </div>
+            <div class="mi-studio-art" aria-hidden="true">
+                <div class="mi-studio-orbit"></div>
+                <div class="mi-studio-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            </div>
+        </section>
+
+        <section class="mi-studio-goals" aria-labelledby="miGoalsTitle">
+            <h2 id="miGoalsTitle">选择你的训练目标</h2>
+            <div class="mi-goal-grid">
+                <button class="mi-goal" type="button" data-goal="explore" aria-controls="miSetupForm" aria-expanded="false">
+                    <span class="mi-goal-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg></span>
+                    <span class="mi-goal-copy"><strong>我还不知道适合什么岗位</strong><span>从课程、竞赛或社团经历出发，探索可能的职业方向。</span></span>
+                    <span class="mi-goal-arrow" aria-hidden="true">↗</span>
+                </button>
+                <button class="mi-goal" type="button" data-goal="mock" aria-controls="miSetupForm" aria-expanded="false">
+                    <span class="mi-goal-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M3 13h18m-11 0v2h4v-2"/></svg></span>
+                    <span class="mi-goal-copy"><strong>我正在准备一场真实面试</strong><span>围绕目标公司和岗位，练习回答招聘面试中的问题。</span></span>
+                    <span class="mi-goal-arrow" aria-hidden="true">↗</span>
+                </button>
+                <button class="mi-goal" type="button" data-goal="project" aria-controls="miSetupForm" aria-expanded="false">
+                    <span class="mi-goal-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v6M14 3v5h4M7 3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5M8 9h3m-3 4h2m-2 4h2"/><circle cx="16" cy="16" r="3"/><path d="m18.2 18.2 2.8 2.8"/></svg></span>
+                    <span class="mi-goal-copy"><strong>我想深挖自己的项目经历</strong><span>用追问说清个人贡献、关键取舍和成果证据。</span></span>
+                    <span class="mi-goal-arrow" aria-hidden="true">↗</span>
+                </button>
+                <button class="mi-goal" type="button" data-goal="case" aria-controls="miSetupForm" aria-expanded="false">
+                    <span class="mi-goal-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4v16h16M8 16v-4m4 4V8m4 8v-6m4 6V5"/></svg></span>
+                    <span class="mi-goal-copy"><strong>我想体验真实的工作任务</strong><span>阅读业务案例、数据或代码，现场给出处理方案。</span></span>
+                    <span class="mi-goal-arrow" aria-hidden="true">↗</span>
+                </button>
+                <button class="mi-goal" type="button" data-goal="retry">
+                    <span class="mi-goal-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg></span>
+                    <span class="mi-goal-copy"><strong>我想改善上一次面试表现</strong><span>回看回答依据，从薄弱题目开始专项重练。</span></span>
+                    <span class="mi-goal-arrow" aria-hidden="true">↗</span>
+                </button>
+            </div>
+        </section>
+
+        <form id="miSetupForm" class="mi-card mi-form" hidden>
+            <div class="mi-form-head">
+                <h2 id="miSetupTitle" tabindex="-1"></h2>
+                <button class="mi-link" id="miCloseSetup" type="button">收起</button>
+            </div>
+            <div class="mi-fields" id="miTargetFields">
+                <label>目标岗位
+                    <input name="role" maxlength="120" placeholder="例如：数据分析师">
                 </label>
-                <label>目标公司
+                <label id="miCompanyField">目标公司
                     <input name="company" maxlength="120" placeholder="选填">
                 </label>
-                <label>面试类型
-                    <select name="type"><option>综合面</option><option>技术面</option><option>行为面</option></select>
-                </label>
-                <label>难度
-                    <select name="difficulty"><option>标准</option><option>入门</option><option>进阶</option></select>
-                </label>
-                <label>面试官风格
-                    <select name="style"><option>专业平衡</option><option>温和引导</option><option>严格追问</option></select>
-                </label>
-                <label>题量
-                    <select name="count"><option value="3">3 题</option><option value="5" selected>5 题</option><option value="8">8 题</option></select>
-                </label>
-                <label class="mi-full">岗位描述（JD）
-                    <textarea name="jd" maxlength="6000" rows="3" placeholder="粘贴职责和任职要求，面试官会据此提问"></textarea>
-                </label>
-                <label class="mi-full">简历摘要
-                    <textarea name="resume" maxlength="6000" rows="3" placeholder="选填，补充希望面试官深挖的经历"></textarea>
+            </div>
+            <div class="mi-fields mi-resume-options" id="miResumeOptions" hidden>
+                <label id="miResumeSource" class="mi-full" hidden><input type="checkbox" name="use_resume"> 引用工作区简历</label>
+                <label class="mi-full">希望深挖的经历（选填）
+                    <textarea name="project" maxlength="2000" rows="2" placeholder="例如：我在课程项目中负责数据清洗与分析"></textarea>
                 </label>
             </div>
             <details class="mi-options">
-                <summary>更多选项</summary>
+                <summary>高级设置</summary>
                 <div class="mi-fields">
+                    <label>面试类型
+                        <select name="type"><option>综合面</option><option>技术面</option><option>行为面</option></select>
+                    </label>
+                    <label>难度
+                        <select name="difficulty"><option>标准</option><option>入门</option><option>进阶</option></select>
+                    </label>
+                    <label>面试官风格
+                        <select name="style"><option>专业平衡</option><option>温和引导</option><option>严格追问</option></select>
+                    </label>
+                    <label>题量
+                        <select name="count"><option value="3">3 题</option><option value="5">5 题</option><option value="8">8 题</option></select>
+                    </label>
                     <label>练习模式
                         <select name="mode"><option>逐题练习</option><option>连续面试</option></select>
                     </label>
                     <div class="mi-checks">
                         <label><input type="checkbox" name="followups" checked> 允许 AI 追问</label>
-                        <label><input type="checkbox" name="use_resume"> 引用工作区简历</label>
                     </div>
-                    <label class="mi-full">自定义题目
-                        <textarea name="questions" maxlength="4200" rows="3" placeholder="每行一题，最多 8 题。填写后使用自定义题目。"></textarea>
+                    <label class="mi-full" id="miJdField">岗位描述（JD）
+                        <textarea name="jd" maxlength="6000" rows="3" placeholder="粘贴职责和任职要求，面试官会据此提问"></textarea>
+                    </label>
+                    <label class="mi-full">简历摘要
+                        <textarea name="resume" maxlength="6000" rows="3" placeholder="补充希望用于练习的经历"></textarea>
+                    </label>
+                    <label class="mi-full" id="miQuestionsField">自定义题目
+                        <textarea name="questions" maxlength="4200" rows="3" placeholder="每行一题，最多 8 题"></textarea>
                     </label>
                 </div>
             </details>
-            <div class="mi-actions"><button class="mi-button mi-primary" type="submit">生成面试</button></div>
+            <div class="mi-actions"><button class="mi-button mi-primary" type="submit">开始练习</button></div>
         </form>
-        <aside class="mi-card mi-intro">
-            <div class="mi-stage mi-cover" aria-hidden="true"><span class="mi-avatar-mark">AI</span></div>
-            <div class="mi-intro-copy">
-                <h2>AI 面试官</h2>
-                <p>可以录制音视频，也可以直接用文字作答。</p>
-                <ul class="mi-flow">
-                    <li>按目标岗位出题</li>
-                    <li>逐题作答与动态追问</li>
-                    <li>看回放、复盘和重练</li>
-                </ul>
-            </div>
-        </aside>
+
+        <section id="miContinue" class="mi-card mi-studio-continue" aria-labelledby="miContinueTitle" hidden>
+            <div><h2 id="miContinueTitle"></h2><p id="miContinueInfo"></p></div>
+            <button type="button" class="mi-button mi-secondary" id="miContinueAction"></button>
+        </section>
     </section>
 
     <section id="miRoom" class="mi-grid mi-room" aria-label="面试间" hidden>
@@ -97,6 +141,7 @@
                     <button type="button" class="mi-link" id="miSpeak">朗读题目</button>
                 </div>
                 <h2 id="miQuestionText" tabindex="-1"></h2>
+                <section class="mi-case-material" id="miCaseMaterial" aria-label="实战材料" hidden></section>
                 <details id="miGuide" hidden>
                     <summary>查看上次的改写</summary>
                     <p id="miGuideText" class="mi-pre"></p>

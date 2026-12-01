@@ -6,7 +6,13 @@
   const dimensions = JSON.parse(app.dataset.dimensions);
   const serverAsr = app.dataset.serverAsr === "1";
   const views = { setup: byId("miSetup"), room: byId("miRoom"), report: byId("miReport"), history: byId("miHistory") };
-  const titles = { setup: "AI 模拟面试", room: "模拟面试间", report: "面试复盘", history: "练习记录" };
+  const titles = { setup: "面试练习", room: "面试间", report: "面试复盘", history: "练习记录" };
+  const goalLabels = { explore: "职业探索", mock: "求职面试", project: "项目深挖", case: "岗位实战" };
+  const setupForm = byId("miSetupForm");
+  const goalButtons = [...app.querySelectorAll("[data-goal]")];
+  let selectedGoal = null;
+  let studio = {};
+  let studioRequest = 0;
   const CAPABILITY_LABELS = {
     supported: "已有证据支持",
     partial: "部分支持",
@@ -465,6 +471,7 @@
     if (!q) return;
     byId("miQuestionLabel").textContent = q.parent ? "面试官追问" : `第 ${interview.questions.filter((item) => !item.parent).indexOf(q) + 1} 题 · ${q.category}`;
     byId("miQuestionText").textContent = q.text;
+    renderCaseMaterial(byId("miCaseMaterial"));
     byId("miGuide").hidden = !interview.retry_of?.guide;
     byId("miGuideText").textContent = interview.retry_of?.guide || "";
     byId("miProgress").max = interview.total;
@@ -792,14 +799,47 @@
     return card;
   }
 
+  function renderCaseMaterial(container) {
+    const material = interview.setup.case;
+    container.hidden = !material;
+    container.replaceChildren();
+    if (!material) return;
+    container.append(el("h3", material.title), el("p", material.background, "mi-pre"));
+    if (material.table?.length) {
+      const scroll = el("div", undefined, "mi-case-scroll");
+      scroll.tabIndex = 0;
+      scroll.setAttribute("role", "region");
+      scroll.setAttribute("aria-label", material.title);
+      const table = el("table");
+      const header = table.createTHead().insertRow();
+      for (const title of material.table[0]) {
+        const cell = el("th", title);
+        cell.scope = "col";
+        header.append(cell);
+      }
+      const body = table.createTBody();
+      for (const row of material.table.slice(1)) {
+        body.insertRow().append(...row.map((cell) => el("td", cell)));
+      }
+      scroll.append(table);
+      container.append(scroll);
+    }
+    if (material.material) container.append(el("pre", material.material, "mi-case-text"));
+  }
+
   function renderReport() {
     const head = el("section", undefined, "mi-card mi-report-head");
     const role = el("div");
     role.append(el("h2", [interview.company, interview.role].filter(Boolean).join(" · ")));
     const graded = Object.values(interview.answers).filter((answer) => answer.evaluation).length;
-    role.append(el("p", `${interview.setup.type} · 已答 ${interview.answered} / ${interview.total} · 已评分 ${graded} 题`, "mi-muted"));
+    role.append(el("p", `${goalLabels[interview.goal] || interview.setup.type} · 已答 ${interview.answered} / ${interview.total} · 已评分 ${graded} 题`, "mi-muted"));
     head.append(role, el("strong", interview.score === null ? "待评分" : `${interview.score} 分`, "mi-score"));
     const cards = el("div", undefined, "mi-report-answers");
+    if (interview.setup.case) {
+      const material = el("section", undefined, "mi-card mi-review mi-case-material");
+      renderCaseMaterial(material);
+      cards.append(material);
+    }
     if (interview.retry_of) {
       const previous = interview.retry_of;
       const diff = interview.before_after_diff || Object.values(interview.answers)[0]?.evaluation?.before_after_diff;
@@ -856,18 +896,62 @@
     }
   }
 
-  async function loadHistory() {
-    const history = await request();
+  function practiceName(item) {
+    const title = [item.company, item.role].filter(Boolean).join(" · ");
+    const label = item.retry_of ? "专项重练" : goalLabels[item.goal];
+    return label && label !== item.role ? `${title} · ${label}` : title;
+  }
+
+  function retryQuestion(item) {
+    return perform("正在创建重练…", () => openRetry(item));
+  }
+
+  async function openRetry(item) {
+    acceptInterview(await request(`/${item.session}/answers/${item.question}/retry`, "POST"));
+  }
+
+  function updateStudio(data) {
+    const role = setupForm.elements.role;
+    if (!setupForm.hidden && !role.disabled && role.value === (studio.role || "")) {
+      role.value = data?.role || "";
+    }
+    studio = data || {};
+    const item = studio.active || studio.latest;
+    const card = byId("miContinue");
+    card.hidden = !item;
+    if (item) {
+      const retry = !studio.active && studio.retry;
+      byId("miContinueTitle").textContent = studio.active ? "继续上一次训练" : "上一次练习";
+      byId("miContinueInfo").textContent = retry ? `${practiceName(item)} · 待重练：${retry.text}` : practiceName(item);
+      byId("miContinueAction").textContent = studio.active ? "继续练习" : retry ? "专项重练" : "查看复盘";
+    }
+    if (!setupForm.hidden) updateSetupContext();
+  }
+
+  async function refreshStudio() {
+    const version = ++studioRequest;
+    try {
+      const history = await request();
+      if (version === studioRequest) updateStudio(history.studio);
+    } catch {
+      // History can be loaded explicitly after the workspace finishes signing in.
+    }
+  }
+
+  async function loadHistory(data) {
+    const version = ++studioRequest;
+    const history = data || await request();
+    if (version === studioRequest) updateStudio(history.studio);
     const sessions = byId("miHistoryList");
     const mistakes = byId("miMistakes");
     sessions.replaceChildren();
     mistakes.replaceChildren();
     if (!history.sessions.length) sessions.append(el("li", "还没有面试记录。", "mi-muted"));
-    if (!history.mistakes.length) mistakes.append(el("li", "暂无低于 75 分的题目。", "mi-muted"));
+    if (!history.mistakes.length) mistakes.append(el("li", "暂无待重练题目。", "mi-muted"));
     for (const item of history.sessions) {
       const row = el("li");
       const info = el("div");
-      info.append(el("strong", item.role));
+      info.append(el("strong", practiceName(item)));
       const date = new Date(item.created * 1000).toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" });
       info.append(el("p", `${date} · ${item.completed ? "已完成" : "进行中"} · ${item.answered}/${item.total}${item.score === null ? "" : " · " + item.score + " 分"}`, "mi-muted"));
       const actions = el("div", undefined, "mi-actions");
@@ -887,7 +971,7 @@
       const row = el("li");
       const info = el("div");
       info.append(el("strong", item.text), el("p", `${item.role} · 最高 ${item.score} 分`, "mi-muted"));
-      row.append(info, button("重练", () => reportAction(item.session, item.question, "/retry", "正在创建重练…", "POST")));
+      row.append(info, button("重练", () => retryQuestion(item)));
       mistakes.append(row);
     }
   }
@@ -903,19 +987,96 @@
     notice("");
     show(name);
     if (name === "history") perform("正在读取练习记录…", loadHistory);
+    if (name === "setup") refreshStudio();
   }
 
-  byId("miSetupForm").addEventListener("submit", (event) => {
+  function updateSetupContext() {
+    const fields = setupForm.elements;
+    const hasRole = selectedGoal === "mock" || selectedGoal === "case";
+    fields.role.disabled = !hasRole;
+    fields.role.required = hasRole;
+    const source = byId("miResumeSource");
+    source.hidden = !studio.has_resume;
+    fields.use_resume.disabled = !studio.has_resume || selectedGoal === "case";
+    fields.use_resume.parentElement.title = studio.resume_name || "";
+    byId("miResumeOptions").hidden = selectedGoal !== "project" &&
+      (selectedGoal === "case" || !studio.has_resume);
+  }
+
+  function selectGoal(goal, trigger) {
+    selectedGoal = goal;
+    setupForm.hidden = !goal;
+    for (const node of goalButtons) {
+      if (node.hasAttribute("aria-expanded")) node.setAttribute("aria-expanded", String(node.dataset.goal === goal));
+    }
+    if (!goal) {
+      trigger?.focus();
+      return;
+    }
+    const fields = setupForm.elements;
+    const hasRole = goal === "mock" || goal === "case";
+    byId("miTargetFields").hidden = !hasRole;
+    byId("miCompanyField").hidden = goal !== "mock";
+    fields.company.disabled = goal !== "mock";
+    byId("miJdField").hidden = !hasRole;
+    fields.jd.disabled = !hasRole;
+    byId("miQuestionsField").hidden = goal === "case";
+    fields.questions.disabled = goal === "case";
+    fields.project.disabled = goal !== "project";
+    fields.project.parentElement.hidden = fields.project.disabled;
+    fields.count.value = goal === "mock" ? "5" : "3";
+    setupForm.querySelector("details").open = false;
+    updateSetupContext();
+    if (hasRole && !fields.role.value) fields.role.value = studio.role || "";
+    const heading = byId("miSetupTitle");
+    heading.textContent = goalLabels[goal];
+    heading.focus();
+  }
+
+  function startPractice(data) {
+    return perform(data.questions?.length ? "正在创建练习…" : "AI 正在准备练习…", async () => {
+      acceptInterview(await request("", "POST", data));
+    });
+  }
+
+  for (const node of goalButtons) {
+    node.addEventListener("click", () => {
+      const goal = node.dataset.goal;
+      if (goal === "retry") {
+        perform("正在查找可重练的题目…", async () => {
+          const history = await request();
+          if (history.studio?.retry) await openRetry(history.studio.retry);
+          else {
+            await loadHistory(history);
+            show("history");
+          }
+        });
+      } else {
+        selectGoal(goal === selectedGoal ? null : goal, node);
+      }
+    });
+  }
+  byId("miCloseSetup").addEventListener("click", () => {
+    selectGoal(null, goalButtons.find((node) => node.dataset.goal === selectedGoal));
+  });
+  byId("miQuickStart").addEventListener("click", () => startPractice({
+    goal: "explore", count: 3, difficulty: "入门", style: "温和引导",
+  }));
+  byId("miContinueAction").addEventListener("click", () => {
+    if (studio.active) openSession(studio.active.id);
+    else if (studio.retry) retryQuestion(studio.retry);
+    else if (studio.latest) openSession(studio.latest.id);
+  });
+  setupForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const form = new FormData(setupForm);
     const data = Object.fromEntries(form.entries());
+    data.goal = selectedGoal;
     data.count = Number(data.count);
     data.followups = form.has("followups");
     data.use_resume = form.has("use_resume");
-    data.questions = data.questions.split(/\r?\n/).map((text) => text.trim()).filter(Boolean);
-    perform(data.questions.length ? "正在创建面试…" : "AI 正在生成面试问题…", async () => {
-      acceptInterview(await request("", "POST", data));
-    });
+    data.questions = (data.questions || "").split(/\r?\n/).map((text) => text.trim()).filter(Boolean);
+    startPractice(data);
   });
 
   answerForm.addEventListener("submit", (event) => {
@@ -989,6 +1150,8 @@
         const id = pendingSession;
         pendingSession = null;
         openSession(id);
+      } else if (!views.setup.hidden) {
+        refreshStudio();
       }
       syncAvatar();
       return;
@@ -1003,6 +1166,7 @@
   });
   document.addEventListener("visibilitychange", syncAvatar);
   reducedMotion.addEventListener("change", syncAvatar);
+  if (workspaceVisible() && !pendingSession) refreshStudio();
   window.addEventListener("pagehide", exitRoom);
   if (!Recognition && !serverAsr) {
     asr.disabled = true;

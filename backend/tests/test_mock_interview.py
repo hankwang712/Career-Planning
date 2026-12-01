@@ -6,6 +6,55 @@ import json
 from services import llm_env, mock_interview
 
 
+def test_studio_goals_and_persisted_case_material(make_account, monkeypatch):
+    account = make_account("interview-studio")
+    outsider = make_account("other-studio")
+    monkeypatch.setattr(llm_env, "chat_runtime", lambda: ("https://model.example", "mock-key", "mock-model"))
+    cases_seen = []
+
+    def fake_chat(*args, system_prompt, **kwargs):
+        data = json.loads(args[3][0]["content"])
+        if system_prompt == mock_interview.PLAN_PROMPT:
+            if data["goal"] == "explore":
+                assert data["role"] == "职业探索" and not data["resume"]
+                return {"questions": [{"text": "聊聊一次团队作业。"}]}
+            if data["goal"] == "project":
+                assert data["project"] == "课程项目"
+                return {"questions": [{"text": "你负责哪部分？"}]}
+            result = {"questions": [{"text": "订单数发生了什么变化？"}]}
+            if data["role"] == "数据分析师":
+                result["case"] = {"title": "业务记录", "background": "以下为模拟数据。",
+                                  "table": [["月份", "订单"], ["四月", 120], ["五月", 100]]}
+            return result
+        cases_seen.append(data["interview"]["case"])
+        return {"scores": dict.fromkeys(mock_interview.DIMENSIONS, 70)}
+
+    monkeypatch.setattr(mock_interview, "call_structured_chat", fake_chat)
+    api = mock_interview.API
+    for goal, extra in (("explore", {}), ("project", {"project": "课程项目"})):
+        response = account.post(api, json={"goal": goal, "count": 1, **extra})
+        assert response.status_code == 201 and response.get_json()["goal"] == goal
+    assert account.post(api, json={"goal": "mock"}).status_code == 400
+    assert account.post(api, json={"goal": "case", "role": "运营", "count": 1}).status_code == 502
+    response = account.post(api, json={"goal": "case", "role": "数据分析师", "count": 1})
+    assert response.status_code == 201
+    state = response.get_json()
+    path = f"{api}/{state['id']}"
+    case = state["setup"]["case"]
+    assert case["table"][1] == ["四月", "120"]
+    assert account.get(path).get_json()["setup"]["case"] == case
+    assert account.get(api).get_json()["studio"]["active"]["id"] == state["id"]
+    assert outsider.get(api).get_json()["studio"]["active"] is None
+
+    answer_path = f"{path}/answers/{state['current']}"
+    assert account.post(answer_path, json={"text": "订单减少了 20 单"}).get_json()["completed"]
+    assert cases_seen == [case]
+    studio = account.get(api).get_json()["studio"]
+    assert studio["role"] == "数据分析师"
+    assert studio["retry"]["session"] == state["id"]
+    assert account.post(answer_path + "/retry").get_json()["setup"]["case"] == case
+
+
 def test_recorded_interview_followups_revision_and_retry(make_account, monkeypatch):
     account = make_account("interviewer")
     outsider = make_account("other-interviewer")
