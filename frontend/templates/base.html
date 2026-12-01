@@ -33,6 +33,11 @@
         <!-- 仪表盘 -->
 
         {% include "sections/dashboard.html" %}
+        <section id="jobs" class="ws-jobs-host hidden" aria-label="岗位探索">
+            <div id="jobsWorkspaceLoading" class="ws-jobs-loading">正在准备岗位探索…</div>
+            <iframe id="jobsWorkspaceFrame" class="ws-jobs-frame" title="岗位全链路流水线"
+                    data-src="{{ url_for('recruitment.page', embed=1) }}"></iframe>
+        </section>
         {% include "sections/profile.html" %}
         {% include "sections/report.html" %}
         {% include "sections/mock_interview.html" %}
@@ -174,6 +179,7 @@
     <script src="{{ url_for('static', filename='vendor/gsap.min.js') }}" defer></script>
     <script src="{{ url_for('static', filename='vendor/lenis.min.js') }}" defer></script>
     <script src="{{ url_for('static', filename='auth-security.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='voice-engine.js') }}" defer></script>
     <script src="{{ url_for('static', filename='mock-interview.js') }}" defer></script>
     <script src="{{ url_for('static', filename='career-discovery.js') }}" defer></script>
     <script src="{{ url_for('static', filename='report-review.js') }}" defer></script>

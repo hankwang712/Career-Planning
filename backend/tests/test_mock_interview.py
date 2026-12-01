@@ -487,3 +487,81 @@ def test_resume_propose_from_evidence_diff_and_version_history(make_account):
     assert owner.post("/api/resume-editor/propose-from-evidence", json={
         **confirmation, "revision": 2,
     }).status_code == 404
+
+
+def test_voice_turn_barge_in_evidence_grounding_and_voice_ui(make_account, monkeypatch):
+    owner = make_account("voice-owner")
+    outsider = make_account("voice-outsider")
+    monkeypatch.setattr(llm_env, "chat_runtime", lambda: ("https://model.example", "mock-key", "mock-model"))
+    captured = []
+
+    def fake_chat(*args, system_prompt, **kwargs):
+        data = json.loads(args[3][0]["content"])
+        captured.append((system_prompt, data))
+        assert system_prompt == mock_interview.VOICE_TURN_PROMPT
+        if data["interrupted"]:
+            return {
+                "reply": "你用分段锁避免全局竞争的思路很清晰，具体压测时锁冲突降了多少？",
+                "signals": [
+                    {"type": "counterpoint", "quote": "用了分段锁加本地缓存", "note": "提出架构反驳"},
+                    {"type": "evidence", "quote": "编造的不存在引文", "note": "应被过滤"},
+                ],
+                "ready_to_advance": True,
+            }
+        return {
+            "reply": "你提到用 Redis 做了缓存，如果热点 key 突然失效，你会怎么防击穿？",
+            "signals": [{"type": "evidence", "quote": "用 Redis 做了热点缓存", "note": "可沉淀项目做法"}],
+            "ready_to_advance": False,
+        }
+
+    monkeypatch.setattr(mock_interview, "call_structured_chat", fake_chat)
+
+    # Confirm video loops are replaced by interactive voice stage in workspace and voice overlay exists in assistant
+    workspace_html = owner.get("/main.html").data
+    assert b'id="miVoiceStage"' in workspace_html
+    assert b'id="miVoiceOrb"' in workspace_html
+    assert b"interviewer-idle.mp4" not in workspace_html
+    assistant_html = owner.get("/assistant").data
+    assert b'id="openVoiceChat"' in assistant_html
+    assert b'id="voiceDialog"' in assistant_html
+
+    session = owner.post(mock_interview.API, json={
+        "role": "后端工程师",
+        "jd": "熟悉高并发缓存与分布式锁",
+        "resume": "主导订单服务缓存重构",
+        "questions": ["请介绍你在高并发场景下的缓存设计？"],
+    }).get_json()
+    assert session["has_resume"] is True
+    sid = session["id"]
+    qid = session["current"]
+    turn_url = f"{mock_interview.API}/{sid}/voice-turn"
+
+    # Cross-account isolation
+    assert outsider.post(turn_url, json={"question_id": qid, "user_text": "偷看"}).status_code == 404
+    assert owner.post(turn_url, json={"question_id": qid, "user_text": "   "}).status_code == 400
+
+    # Turn 1: normal spoken utterance
+    t1 = owner.post(turn_url, json={
+        "question_id": qid,
+        "user_text": "我在订单服务里用 Redis 做了热点缓存，降低了数据库压力。",
+    })
+    assert t1.status_code == 200
+    d1 = t1.get_json()
+    assert d1["ready_to_advance"] is False
+    assert d1["signals"] == [{"type": "evidence", "quote": "用 Redis 做了热点缓存", "note": "可沉淀项目做法"}]
+    assert len(d1["voice_turns"]) == 2
+
+    # Turn 2: user interrupts AI mid-sentence with a counterpoint; fabricated quote must be dropped
+    t2 = owner.post(turn_url, json={
+        "question_id": qid,
+        "user_text": "其实我用了分段锁加本地缓存，所以并没有全局锁竞争。",
+        "interrupted": True,
+        "interrupted_assistant_text": "如果热点 key 突然失效",
+    })
+    assert t2.status_code == 200
+    d2 = t2.get_json()
+    assert d2["ready_to_advance"] is True
+    assert d2["signals"] == [{"type": "counterpoint", "quote": "用了分段锁加本地缓存", "note": "提出架构反驳"}]
+    assert captured[-1][1]["interrupted"] is True
+    assert captured[-1][1]["interrupted_assistant_text"] == "如果热点 key 突然失效"
+    assert len(d2["session"]["voice_turns"][qid]) == 4

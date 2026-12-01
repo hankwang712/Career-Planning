@@ -7,7 +7,7 @@
     "sync:vendors": "node scripts/sync-vendors.mjs",
     "check": "node scripts/check-static.mjs && npm run typecheck",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.legacy.json --noEmit",
-    "test:unit": "node tests/report-agent-result.cjs && node tests/resume-evidence-scores.cjs",
+    "test:unit": "node tests/report-agent-result.cjs && node tests/resume-evidence-scores.cjs && node tests/voice-engine.cjs",
     "preview": "vite preview",
     "test:browser": "node tests/report-agent-console.cjs"
   },

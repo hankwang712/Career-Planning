@@ -35,9 +35,18 @@
   const camera = byId("miCamera");
   const asr = byId("miAsr");
   const preview = byId("miDevicePreview");
-  const avatar = byId("miAvatar");
-  const avatarClips = [...avatar.querySelectorAll("[data-avatar-state]")];
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const voiceStage = byId("miVoiceStage");
+  const voiceOrb = byId("miVoiceOrb");
+  const voiceBars = [...(byId("miVoiceBars")?.querySelectorAll("span") || [])];
+  const voiceFeed = byId("miVoiceFeed");
+  const voiceContext = byId("miVoiceContext");
+  const voiceLiveCaption = byId("miVoiceLiveCaption");
+  const voiceNoiseMeta = byId("miVoiceNoiseMeta");
+  const voiceToggle = byId("miVoiceToggle");
+  const voiceTurnAction = byId("miVoiceTurnAction");
+  const voiceMute = byId("miVoiceMute");
+  const noiseToggle = byId("miNoiseToggle");
+  const modeButtons = [...app.querySelectorAll("[data-voice-mode]")];
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   let interview, busy, stream, recorder, recognition, draft, draftUrl, timer, speaking;
   let seconds = 0;
@@ -46,8 +55,27 @@
   let continuous = false;
   let deviceVersion = 0;
   let meter, delivery;
-  let activeClip;
+  let voiceSession = null;
+  let voiceMode = "thoughtful";
+  let voiceNoiseFilter = true;
+  let voiceTurnController = null;
+  let voiceTurnBusy = false;
   let pendingSession = new URLSearchParams(window.location.search).get("session");
+
+  const VOICE_STATE_LABELS = {
+    idle: "语音待机",
+    listening: "正在聆听 · 说完自动回应",
+    user_speaking: "正在听你说…",
+    thinking: "面试官思考中…",
+    speaking: "面试官回应中 · 随时开口可打断",
+    muted: "麦克风已静音",
+    error: "麦克风暂不可用",
+  };
+  const VOICE_SIGNAL_LABELS = {
+    evidence: "✓ 可沉淀证据",
+    probe: "⚠ 待深挖",
+    counterpoint: "💡 独立见解",
+  };
 
   function workspaceVisible() {
     return !workspace.classList.contains("hidden");
@@ -117,7 +145,6 @@
 
   function show(name) {
     for (const [key, view] of Object.entries(views)) view.hidden = key !== name;
-    syncAvatar();
     const title = byId("miTitle");
     title.textContent = titles[name];
     for (const tab of tabs) {
@@ -131,33 +158,218 @@
     if (workspaceVisible()) title.focus({ preventScroll: true });
   }
 
-  function playAvatar(nextClip) {
-    if (activeClip === nextClip) return;
-    activeClip = nextClip;
-    for (const clip of avatarClips) {
-      if (clip !== nextClip) clip.pause();
-      if (!nextClip) clip.removeAttribute("data-visible");
+  function setVoiceVisualState(stateName) {
+    if (voiceStage) voiceStage.dataset.voiceState = stateName || "idle";
+    const status = byId("miInterviewerStatus");
+    if (status) {
+      status.textContent = voiceSession?.active
+        ? (VOICE_STATE_LABELS[stateName] || "语音对话中")
+        : (recorder ? "正在录制" : "语音待机");
     }
-    if (!nextClip) return;
-    if (!nextClip.hasAttribute("src")) nextClip.src = nextClip.dataset.src;
-    nextClip.muted = true;
-    nextClip.play().then(() => {
-      if (activeClip !== nextClip) return;
-      for (const clip of avatarClips) clip.toggleAttribute("data-visible", clip === nextClip);
-    }).catch(() => {
-      if (activeClip !== nextClip) return;
-      for (const clip of avatarClips) clip.removeAttribute("data-visible");
-    });
+    const active = Boolean(voiceSession?.active);
+    if (voiceToggle) {
+      voiceToggle.textContent = active ? "结束语音" : "开启语音对话";
+      voiceToggle.className = active ? "mi-button mi-secondary" : "mi-button mi-primary";
+    }
+    if (voiceMute) {
+      voiceMute.hidden = !active;
+      voiceMute.textContent = voiceSession?.muted ? "取消静音" : "静音";
+    }
+    if (voiceTurnAction) {
+      voiceTurnAction.hidden = !active || voiceSession?.muted;
+      voiceTurnAction.textContent = (stateName === "speaking" || stateName === "thinking") ? "打断 AI" : "说完了";
+    }
   }
 
-  function syncAvatar() {
-    if (!workspaceVisible() || views.room.hidden || document.hidden || reducedMotion.matches) {
-      playAvatar(null);
+  function renderVoiceContext() {
+    if (!voiceContext || !interview) return;
+    const chips = [
+      interview.setup?.role,
+      interview.setup?.company,
+      interview.setup?.style,
+      interview.has_resume ? "已绑定简历" : "",
+      interview.setup?.jd ? "已绑定 JD" : "",
+    ].filter(Boolean);
+    voiceContext.replaceChildren(...chips.map((label) => el("span", label, "mi-ctx-chip")));
+  }
+
+  function renderVoiceFeed() {
+    if (!voiceFeed || !interview?.current) return;
+    const turns = interview.voice_turns?.[interview.current] || [];
+    voiceFeed.replaceChildren();
+    voiceFeed.hidden = !turns.length;
+    if (!turns.length) return;
+    for (const turn of turns) {
+      const wrap = el("div", undefined, `mi-vturn ${turn.role === "user" ? "user" : "assistant"}`);
+      if (turn.role === "user" && turn.interrupted) {
+        wrap.append(el("span", "打断补充", "mi-vturn-meta"));
+      }
+      wrap.append(el("p", turn.text, "mi-vturn-bubble"));
+      if (Array.isArray(turn.signals) && turn.signals.length) {
+        const sigRow = el("div", undefined, "mi-vturn-signals");
+        for (const sig of turn.signals) {
+          const prefix = VOICE_SIGNAL_LABELS[sig.type] || "信号";
+          const detail = sig.note || sig.quote || "";
+          const badge = el("span", detail ? `${prefix} · ${detail}` : prefix, "mi-vsignal");
+          badge.dataset.type = sig.type || "probe";
+          if (sig.quote) badge.title = `原话：“${sig.quote}”`;
+          sigRow.append(badge);
+        }
+        wrap.append(sigRow);
+      }
+      voiceFeed.append(wrap);
+    }
+    voiceFeed.scrollTop = voiceFeed.scrollHeight;
+  }
+
+  function appendVoiceTextToAnswer(text) {
+    if (!text) return;
+    field.value = [field.value.trimEnd(), text].filter(Boolean).join("\n").slice(0, field.maxLength);
+  }
+
+  function stopVoiceDialogue() {
+    if (voiceTurnController) {
+      voiceTurnController.abort();
+      voiceTurnController = null;
+    }
+    voiceTurnBusy = false;
+    if (voiceSession) {
+      voiceSession.stop();
+      voiceSession = null;
+    }
+    if (voiceLiveCaption) {
+      voiceLiveCaption.textContent = "";
+      voiceLiveCaption.hidden = true;
+    }
+    if (voiceNoiseMeta) {
+      voiceNoiseMeta.textContent = "";
+      voiceNoiseMeta.hidden = true;
+    }
+    if (voiceOrb) voiceOrb.style.setProperty("--voice-level", "0");
+    for (const bar of voiceBars) bar.style.height = "4px";
+    setVoiceVisualState("idle");
+  }
+
+  async function handleVoiceUtterance(utterance) {
+    if (!interview?.current || !voiceSession?.active) return;
+    const sid = interview.id;
+    const qid = interview.current;
+    appendVoiceTextToAnswer(utterance.text);
+
+    // Optimistically show the user's bubble immediately
+    interview.voice_turns = interview.voice_turns || {};
+    interview.voice_turns[qid] = [...(interview.voice_turns[qid] || []), {
+      role: "user",
+      text: utterance.text,
+      interrupted: utterance.interrupted,
+      signals: [],
+    }];
+    renderVoiceFeed();
+
+    if (voiceTurnController) voiceTurnController.abort();
+    const controller = new AbortController();
+    voiceTurnController = controller;
+    voiceTurnBusy = true;
+    voiceSession.beginThinking();
+
+    try {
+      const headers = await window.CareerAuth.headers();
+      headers["Content-Type"] = "application/json";
+      const response = await fetch(`${api}/${sid}/voice-turn`, {
+        method: "POST",
+        headers,
+        signal: controller.signal,
+        cache: "no-store",
+        body: JSON.stringify({
+          question_id: qid,
+          user_text: utterance.text,
+          interrupted: utterance.interrupted,
+          interrupted_assistant_text: utterance.interruptedAssistantText || "",
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.message || "语音对话回应失败，请稍后重试。");
+      if (voiceTurnController !== controller || !voiceSession?.active || interview?.current !== qid) return;
+      if (result.session) interview = result.session;
+      renderVoiceFeed();
+      voiceSession.speakAssistantMessage(result.reply);
+      if (result.ready_to_advance) {
+        notice("本题核心要点已展开，可点击“提交本题”进入下一题，或继续语音补充。");
+      }
+    } catch (error) {
+      if (error.name === "AbortError") return;
+      notice(error.message || "语音对话暂不可用，可继续文字作答。", true);
+      if (voiceSession?.active) setVoiceVisualState(voiceSession.muted ? "muted" : "listening");
+    } finally {
+      if (voiceTurnController === controller) {
+        voiceTurnController = null;
+        voiceTurnBusy = false;
+      }
+    }
+  }
+
+  async function startVoiceDialogue() {
+    if (!interview?.current || views.room.hidden) return;
+    if (!window.CareerVoiceEngine) {
+      notice("语音引擎加载失败，请刷新页面后重试。", true);
       return;
     }
-    const state = avatar.hasAttribute("data-speaking") ? "speaking" :
-      recorder?.state === "recording" ? "listening" : "idle";
-    playAvatar(avatarClips.find((clip) => clip.dataset.avatarState === state));
+    if (recorder) await stopRecording();
+    endSpeech();
+    releaseStream();
+
+    const session = new window.CareerVoiceEngine.CareerVoiceSession({
+      mode: voiceMode,
+      noiseFilterEnabled: voiceNoiseFilter,
+      bargeInEnabled: true,
+      onStateChange: (nextState) => setVoiceVisualState(nextState),
+      onLevel: (level, bars) => {
+        if (voiceOrb) voiceOrb.style.setProperty("--voice-level", String(Number(level || 0).toFixed(3)));
+        for (let i = 0; i < voiceBars.length; i += 1) {
+          const val = bars[i] || 0;
+          voiceBars[i].style.height = `${Math.round(4 + val * 20)}px`;
+        }
+      },
+      onInterimTranscript: (text) => {
+        if (!voiceLiveCaption) return;
+        voiceLiveCaption.textContent = text ? `“${text}”` : "";
+        voiceLiveCaption.hidden = !text;
+      },
+      onBargeIn: () => {
+        if (voiceTurnController) {
+          voiceTurnController.abort();
+          voiceTurnController = null;
+          voiceTurnBusy = false;
+        }
+        const status = byId("miInterviewerStatus");
+        if (status) status.textContent = "已打断 · 请说出你的想法";
+      },
+      onNoiseFiltered: (count) => {
+        if (!voiceNoiseMeta) return;
+        voiceNoiseMeta.textContent = `已过滤杂音 ${count} 次`;
+        voiceNoiseMeta.hidden = false;
+      },
+      onUserUtterance: (utterance) => void handleVoiceUtterance(utterance),
+      onError: (msg) => notice(msg, true),
+    });
+
+    voiceSession = session;
+    try {
+      await session.start();
+      if (!window.CareerVoiceEngine.CareerVoiceSession.hasSpeechRecognition()) {
+        notice("当前浏览器不支持实时语音识别，可使用下方文字作答或本地录制。", true);
+      } else {
+        notice("");
+      }
+      const existingTurns = interview.voice_turns?.[interview.current] || [];
+      if (!existingTurns.length) {
+        const qText = byId("miQuestionText").textContent;
+        if (qText) session.speakAssistantMessage(qText);
+      }
+    } catch (_) {
+      voiceSession = null;
+      setVoiceVisualState("idle");
+    }
   }
 
   function endSpeech() {
@@ -166,6 +378,10 @@
   }
 
   function speak(text) {
+    if (voiceSession?.active) {
+      voiceSession.speakAssistantMessage(text);
+      return Promise.resolve();
+    }
     endSpeech();
     return new Promise((resolve) => {
       if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
@@ -175,7 +391,7 @@
       const utterance = new SpeechSynthesisUtterance(text);
       const status = byId("miInterviewerStatus");
       utterance.lang = "zh-CN";
-      utterance.rate = 0.94;
+      utterance.rate = 0.98;
       const timeout = window.setTimeout(() => {
         done();
         window.speechSynthesis.cancel();
@@ -183,18 +399,18 @@
       function done() {
         if (speaking !== done) return;
         clearTimeout(timeout);
-        avatar.removeAttribute("data-speaking");
-        syncAvatar();
-        if (!recorder) status.textContent = "待作答";
+        if (!voiceSession?.active) {
+          if (voiceStage) voiceStage.dataset.voiceState = "idle";
+          if (!recorder && status) status.textContent = "语音待机";
+        }
         speaking = null;
         resolve();
       }
       speaking = done;
       utterance.onstart = () => {
         if (speaking !== done) return;
-        avatar.setAttribute("data-speaking", "");
-        syncAvatar();
-        status.textContent = "正在提问";
+        if (voiceStage) voiceStage.dataset.voiceState = "speaking";
+        if (status) status.textContent = "正在提问";
       };
       utterance.onend = done;
       utterance.onerror = done;
@@ -226,12 +442,12 @@
 
   function exitRoom() {
     continuous = false;
+    stopVoiceDialogue();
     endSpeech();
     stopRecording(true);
     clearDraft();
     releaseStream();
     deviceStatus("");
-    playAvatar(null);
   }
 
   async function checkDevices() {
@@ -350,8 +566,10 @@
     byId("miSpeak").disabled = Boolean(busy || recording || !window.speechSynthesis);
     byId("miSubmit").disabled = Boolean(busy || recording);
     byId("miFinish").disabled = Boolean(busy || recording || !interview?.answered);
-    byId("miInterviewerStatus").textContent = recording ? "正在聆听" : "待作答";
-    syncAvatar();
+    if (!voiceSession?.active) {
+      byId("miInterviewerStatus").textContent = recording ? "正在录制" : "语音待机";
+      if (voiceStage) voiceStage.dataset.voiceState = recording ? "user_speaking" : "idle";
+    }
   }
 
   function player(mime, src) {
@@ -485,6 +703,12 @@
       return node;
     }));
     show("room");
+    renderVoiceContext();
+    renderVoiceFeed();
+    if (voiceSession?.active && q.text) {
+      const existingTurns = interview.voice_turns?.[q.id] || [];
+      if (!existingTurns.length) voiceSession.speakAssistantMessage(q.text);
+    }
     updateDevices();
     if (focusQuestion && workspaceVisible()) byId("miQuestionText").focus();
   }
@@ -1199,6 +1423,42 @@
     });
   });
 
+  voiceToggle?.addEventListener("click", () => {
+    if (voiceSession?.active) stopVoiceDialogue();
+    else void startVoiceDialogue();
+  });
+  voiceOrb?.addEventListener("click", () => {
+    if (!voiceSession?.active) {
+      void startVoiceDialogue();
+    } else if (voiceSession.state === "speaking" || voiceSession.state === "thinking") {
+      voiceSession.triggerBargeIn("manual");
+    } else {
+      voiceSession.commitNow();
+    }
+  });
+  voiceTurnAction?.addEventListener("click", () => {
+    voiceSession?.commitNow();
+  });
+  voiceMute?.addEventListener("click", () => {
+    if (!voiceSession?.active) return;
+    voiceSession.setMuted(!voiceSession.muted);
+    setVoiceVisualState(voiceSession.state);
+  });
+  noiseToggle?.addEventListener("click", () => {
+    voiceNoiseFilter = !voiceNoiseFilter;
+    noiseToggle.setAttribute("aria-pressed", String(voiceNoiseFilter));
+    noiseToggle.textContent = voiceNoiseFilter ? "降噪已开" : "降噪已关";
+    voiceSession?.setNoiseFilter(voiceNoiseFilter);
+  });
+  for (const modeBtn of modeButtons) {
+    modeBtn.addEventListener("click", () => {
+      voiceMode = modeBtn.dataset.voiceMode || "thoughtful";
+      for (const btn of modeButtons) {
+        btn.setAttribute("aria-pressed", String(btn === modeBtn));
+      }
+      voiceSession?.setMode(voiceMode);
+    });
+  }
   byId("miCheck").addEventListener("click", () => perform("正在检测录制设备…", checkDevices));
   camera.addEventListener("change", () => { releaseStream(); deviceStatus(""); });
   recordButton.addEventListener("click", () => {
@@ -1229,6 +1489,7 @@
   byId("miSpeak").addEventListener("click", () => speak(byId("miQuestionText").textContent));
   byId("miFinish").addEventListener("click", () => {
     if ((draft || field.value.trim()) && !window.confirm("结束将丢弃当前未提交的回答，继续吗？")) return;
+    stopVoiceDialogue();
     perform("正在生成复盘…", async () => acceptInterview(await request(`/${interview.id}/finish`, "POST")));
   });
   for (const tab of tabs) tab.addEventListener("click", () => navTo(tab.dataset.view));
@@ -1241,19 +1502,19 @@
       } else if (!views.setup.hidden) {
         refreshStudio();
       }
-      syncAvatar();
       return;
     }
     continuous = false;
+    stopVoiceDialogue();
     endSpeech();
     stopRecording();
     releaseStream();
     app.querySelectorAll("audio[controls], video[controls]").forEach((media) => media.pause());
     deviceStatus("");
-    syncAvatar();
   });
-  document.addEventListener("visibilitychange", syncAvatar);
-  reducedMotion.addEventListener("change", syncAvatar);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && voiceSession?.active) stopVoiceDialogue();
+  });
   if (workspaceVisible() && !pendingSession) refreshStudio();
   window.addEventListener("pagehide", exitRoom);
   if (!Recognition && !serverAsr) {

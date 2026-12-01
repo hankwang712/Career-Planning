@@ -126,13 +126,26 @@
 <script>
   (function () {
     var html = document.documentElement;
-    html.classList.add("app-loading");
     var loader = document.getElementById("appPageLoader");
     if (!loader) return;
+    var intraApp = false;
+    try {
+      intraApp = sessionStorage.getItem("career_app_booted") === "1" ||
+        (Boolean(document.referrer) && document.referrer.indexOf(window.location.origin + "/") === 0);
+    } catch (_) {}
+    if (intraApp) {
+      loader.setAttribute("data-state", "hidden");
+      html.classList.remove("app-loading");
+    } else {
+      html.classList.add("app-loading");
+    }
     var autoHideTimer = null;
     var fallbackTimer = null;
     var defaultBrand = "智 航 生 涯";
     var defaultTip = "正在为你准备工作台 · Loading workspace";
+    function markBooted() {
+      try { sessionStorage.setItem("career_app_booted", "1"); } catch (_) {}
+    }
     function setText(opts) {
       opts = opts || {};
       var brandEl = loader.querySelector("[data-apl-brand]");
@@ -152,6 +165,7 @@
       }
     }
     function hideLoader() {
+      markBooted();
       if (loader.getAttribute("data-state") === "hidden") return;
       loader.setAttribute("data-state", "hidden");
       html.classList.remove("app-loading");
@@ -176,15 +190,17 @@
     }
     window.__hidePageLoader = hideLoader;
     window.__showPageLoader = showLoader;
-    if (document.readyState === "complete") {
+    if (intraApp) {
+      markBooted();
+      return;
+    }
+    if (document.readyState === "interactive" || document.readyState === "complete") {
       requestAnimationFrame(attemptAutoHide);
     } else {
-      window.addEventListener("load", function () {
-        requestAnimationFrame(function () {
-          autoHideTimer = setTimeout(attemptAutoHide, 120);
-        });
-      });
+      document.addEventListener("DOMContentLoaded", function () {
+        requestAnimationFrame(attemptAutoHide);
+      }, { once: true });
     }
-    fallbackTimer = setTimeout(hideLoader, 9000);
+    fallbackTimer = setTimeout(hideLoader, 4500);
   })();
 </script>

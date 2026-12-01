@@ -149,9 +149,9 @@
     targets.forEach((el) => io.observe(el));
   }
 
-  /* 个人中心 / 招聘 / 设置：加载时的一次编排（登录页已退役，无启动遮罩编排） */
+  /* 个人中心 / 招聘 / 设置：加载时的一次编排（嵌入式招聘页不延迟入场，保持秒开） */
   function initPageEntrance() {
-    if (reduceMotion) return;
+    if (reduceMotion || document.body.classList.contains("rp-embedded")) return;
     if (document.body.classList.contains("user-center-page")) {
       const surfaces = [...document.querySelectorAll(".uc-main .uc-surface, .uc-content .uc-surface")].slice(0, 6);
       revealGroup(surfaces.length ? surfaces : visibleChildren(document.querySelector("main"), 6), 80);
@@ -167,6 +167,23 @@
     if (settings) { revealGroup(visibleChildren(settings, 6), 80); }
   }
 
+  /* 悬停预取站内独立页面，减少跨页等待 */
+  function initHoverPrefetch() {
+    const prefetched = new Set();
+    document.addEventListener("pointerenter", (e) => {
+      const link = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+      if (!link || link.origin !== window.location.origin) return;
+      const href = link.getAttribute("href") || "";
+      if (!/^\/(system-settings|user-center|assistant|recruitment)/.test(href)) return;
+      if (prefetched.has(link.href)) return;
+      prefetched.add(link.href);
+      const hint = document.createElement("link");
+      hint.rel = "prefetch";
+      hint.href = link.href;
+      document.head.appendChild(hint);
+    }, true);
+  }
+
   /* 图表默认字体与墨色，跟随设计令牌（仅影响此后创建的图表实例） */
   function initChartDefaults() {
     if (!window.Chart) return;
@@ -179,6 +196,7 @@
   function boot() {
     initChartDefaults();
     initImmediateNav();
+    initHoverPrefetch();
     initSmoothScroll();
     initHeroSheen();
     initPageEntrance();

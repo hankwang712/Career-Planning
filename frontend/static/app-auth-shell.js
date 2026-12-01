@@ -206,37 +206,104 @@ function markReportGenerated(source = "view") {
   updateDashboardMetrics();
 }
 
-var showSection = function(sectionId) {
-  // 岗位探索直接使用招聘信息采集工作台（/recruitment）：实时采集的岗位在本机缓存为实时岗位库。
-  if (sectionId === "jobs") { window.location.href = "/recruitment"; return; }
-  const sections = ["dashboard", "profile", "report", "mock-interview"];
+const _sectionSyncedAt = {};
+const SECTION_REFRESH_TTL_MS = 15000;
+let _pendingJobsQuery = "";
+
+window.addEventListener("assessment-hub:updated", () => {
+  delete _sectionSyncedAt.profile;
+  delete _sectionSyncedAt.report;
+});
+
+window.addEventListener("app:auth-changed", () => {
+  Object.keys(_sectionSyncedAt).forEach((key) => { delete _sectionSyncedAt[key]; });
+  const frame = /** @type {HTMLIFrameElement | null} */ (document.getElementById("jobsWorkspaceFrame"));
+  if (frame && frame.dataset.loaded === "1") {
+    frame.removeAttribute("src");
+    frame.dataset.loaded = "";
+    const loading = document.getElementById("jobsWorkspaceLoading");
+    if (loading) loading.hidden = false;
+  }
+});
+
+function mountJobsWorkspace(query = "") {
+  const frame = /** @type {HTMLIFrameElement | null} */ (document.getElementById("jobsWorkspaceFrame"));
+  if (!frame) return false;
+  const trimmed = String(query || "").trim();
+  const baseSrc = frame.dataset.src || "/recruitment?embed=1";
+  const loading = document.getElementById("jobsWorkspaceLoading");
+  if (frame.dataset.loaded !== "1") {
+    frame.dataset.loaded = "1";
+    _pendingJobsQuery = trimmed;
+    const url = new URL(baseSrc, window.location.origin);
+    if (trimmed) url.searchParams.set("q", trimmed);
+    frame.addEventListener("load", () => {
+      if (loading) loading.hidden = true;
+      frame.classList.add("is-ready");
+      if (_pendingJobsQuery) {
+        try {
+          const apply = frame.contentWindow && frame.contentWindow["__applyRecruitmentQuery"];
+          if (typeof apply === "function") apply(_pendingJobsQuery);
+        } catch (_) {}
+        _pendingJobsQuery = "";
+      }
+    }, { once: true });
+    frame.src = url.pathname + url.search;
+    return true;
+  }
+  if (loading) loading.hidden = true;
+  if (trimmed) {
+    try {
+      const apply = frame.contentWindow && frame.contentWindow["__applyRecruitmentQuery"];
+      if (typeof apply === "function") {
+        apply(trimmed);
+      } else {
+        _pendingJobsQuery = trimmed;
+      }
+    } catch (_) {}
+  }
+  return true;
+}
+
+var showSection = function(sectionId, options) {
+  const query = options && typeof options === "object" ? String(options.query || "").trim() : "";
+  const hasEmbeddedJobs = Boolean(document.getElementById("jobsWorkspaceFrame"));
+  if (sectionId === "jobs" && !hasEmbeddedJobs) {
+    window.location.href = query ? `/recruitment?q=${encodeURIComponent(query)}` : "/recruitment";
+    return;
+  }
+  const sections = ["dashboard", "jobs", "profile", "report", "mock-interview"];
   if (!sections.includes(sectionId)) sectionId = "dashboard";
-  if (sectionId === appState.currentSection) return;
+  if (sectionId === appState.currentSection) {
+    if (sectionId === "jobs" && query) mountJobsWorkspace(query);
+    return;
+  }
   sections.forEach((id) => {
     const section = document.getElementById(id);
-    // 优先使用 data-section 选择导航按钮，避免依赖 onclick 选择器。
-    const navItem = document.querySelector(`button[data-section="${id}"]`);
+    const navItem = document.querySelector(`.nav-tab-strip [data-section="${id}"]`);
     if (!section) return;
     if (id === sectionId) {
-      section.classList.remove("hidden");
-      section.classList.add("fade-in");
+      section.classList.remove("hidden", "fade-in", "ws-section-switch");
+      void section.offsetWidth;
+      section.classList.add("ws-section-switch");
       if (navItem) {
         navItem.classList.add("active");
         navItem.setAttribute("aria-current", "page");
         const strip = navItem.closest(".nav-tab-strip");
         if (strip && strip.scrollWidth > strip.clientWidth) {
-          strip.scrollTo({ left: navItem.offsetLeft - strip.offsetLeft - (strip.clientWidth - navItem.offsetWidth) / 2, behavior: "auto" });
+          strip.scrollTo({ left: /** @type {HTMLElement} */ (navItem).offsetLeft - /** @type {HTMLElement} */ (strip).offsetLeft - (strip.clientWidth - /** @type {HTMLElement} */ (navItem).offsetWidth) / 2, behavior: "auto" });
         }
       }
     } else {
       section.classList.add("hidden");
-      section.classList.remove("fade-in");
+      section.classList.remove("fade-in", "ws-section-switch");
       if (navItem) {
         navItem.classList.remove("active");
         navItem.removeAttribute("aria-current");
       }
     }
   });
+  document.body.classList.toggle("ws-jobs-active", sectionId === "jobs");
   document.querySelectorAll(".cs-hero-concierge-nav button[data-section]").forEach((btn) => {
     const sid = btn.getAttribute("data-section");
     btn.classList.toggle("is-active", Boolean(sid) && sid === sectionId);
@@ -245,16 +312,45 @@ var showSection = function(sectionId) {
   // 更新 URL hash，让 return-nav 能记录当前 section，返回时恢复正确页面
   try { window.history.replaceState({}, '', '#' + sectionId); } catch (_) {}
   document.dispatchEvent(new CustomEvent("workspace:section-change", { detail: sectionId }));
+  const now = Date.now();
+  if (sectionId === "jobs") {
+    mountJobsWorkspace(query);
+  }
   if (sectionId === "report") {
-    renderReportWorkspace(appState.derivedProfile || deriveUnifiedProfile(), appState.matchingRoles || []);
-    void refreshReportResumePanel();
+    const stale = !(_sectionSyncedAt.report && now - _sectionSyncedAt.report < SECTION_REFRESH_TTL_MS);
+    if (stale) {
+      _sectionSyncedAt.report = now;
+      renderReportWorkspace(appState.derivedProfile || deriveUnifiedProfile(), appState.matchingRoles || []);
+      void refreshReportResumePanel();
+    }
   }
   if (sectionId === "profile") {
-    window.AssessmentCenter?.refresh();
-    void refreshResumeProfile(true);
+    const stale = !(_sectionSyncedAt.profile && now - _sectionSyncedAt.profile < SECTION_REFRESH_TTL_MS);
+    if (stale) {
+      _sectionSyncedAt.profile = now;
+      window.AssessmentCenter?.refresh();
+      void refreshResumeProfile(true);
+    }
   }
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  const lenis = window["__drLenis"];
+  if (lenis && typeof lenis.scrollTo === "function") {
+    lenis.scrollTo(0, { immediate: true });
+  } else {
+    window.scrollTo(0, 0);
+  }
 };
+
+document.addEventListener("DOMContentLoaded", () => {
+  const jobsTab = document.querySelector('.nav-tab-strip [data-section="jobs"]');
+  if (jobsTab && document.getElementById("jobsWorkspaceFrame")) {
+    const prewarm = () => {
+      if (document.body.classList.contains("auth-checking")) return;
+      mountJobsWorkspace("");
+    };
+    jobsTab.addEventListener("pointerenter", prewarm, { once: true });
+    jobsTab.addEventListener("focus", prewarm, { once: true });
+  }
+});
 
 function checkReportReadiness() {
   const profile = appState.derivedProfile || deriveUnifiedProfile();

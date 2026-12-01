@@ -165,7 +165,7 @@ body.bg-gray-50:has(#dashboard.dashboard-landing:not(.hidden)) .app-topbar + mai
     color: var(--dr-ink, #20334a);
 }
 .dashboard-workspace-tools h2 { margin-bottom: 12px; font-size: 19px; }
-.dashboard-tool-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.dashboard-tool-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
 
 .dashboard-tool {
     --tool-ink: var(--dr-ink-soft);

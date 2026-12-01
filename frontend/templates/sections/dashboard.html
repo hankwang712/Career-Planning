@@ -39,12 +39,12 @@
                         </span>
                         <span>测评中心</span><span class="dashboard-tool-arrow" aria-hidden="true">→</span>
                     </button>
-                    <a class="dashboard-tool" data-tone="jobs" href="{{ url_for('recruitment.page') }}">
+                    <button type="button" class="dashboard-tool" data-tone="jobs" onclick="showSection('jobs')">
                         <span class="dashboard-tool-icon">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
                         </span>
                         <span>岗位探索</span><span class="dashboard-tool-arrow" aria-hidden="true">→</span>
-                    </a>
+                    </button>
                     <a class="dashboard-tool" data-tone="growth" href="{{ url_for('pages.user_center_page', _anchor='plan-workspace') }}">
                         <span class="dashboard-tool-icon">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v16H5zM8 15l3-3 2 2 3-4"/></svg>
@@ -56,6 +56,12 @@
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M7 3h7l4 4v14H6V3h1Zm7 0v5h4M9 12h6m-6 4h6"/></svg>
                         </span>
                         <span>规划报告</span><span class="dashboard-tool-arrow" aria-hidden="true">→</span>
+                    </button>
+                    <button type="button" class="dashboard-tool" data-tone="interview" onclick="showSection('mock-interview')">
+                        <span class="dashboard-tool-icon">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1m-7 8v4m-4 0h8"/></svg>
+                        </span>
+                        <span>AI 面试</span><span class="dashboard-tool-arrow" aria-hidden="true">→</span>
                     </button>
                 </div>
             </section>

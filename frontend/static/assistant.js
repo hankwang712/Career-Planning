@@ -51,6 +51,8 @@
     const busy = state.pending.has(state.active) || state.remoteBusy || state.creating;
     $("sendMessage").disabled = busy || state.readingImages || !state.configured ||
       (!$("chatInput").value.trim() && !state.draftImages.length) || (state.draftImages.length > 0 && state.imageInput === false);
+    const voiceBtn = $("openVoiceChat");
+    if (voiceBtn) voiceBtn.disabled = !state.configured;
     $("attachImage").disabled = busy || state.readingImages || !state.configured || state.imageInput === false;
     $("attachImage").title = state.imageInput === false ? "当前模型不支持图片，请切换视觉模型" : "上传图片（最多 3 张，每张不超过 5 MB）";
     $("imagePreviews").querySelectorAll("button").forEach((button) => { button.disabled = busy || state.readingImages; });
@@ -378,7 +380,7 @@
     void refreshMemories().catch(() => {});
   }
 
-  async function send(retry = null) {
+  async function send(retry = null, voiceHooks = null) {
     const images = retry?.images || [...state.draftImages];
     const entered = retry?.content || $("chatInput").value.trim();
     if ((!entered && !images.length) || state.readingImages || !state.configured || state.pending.has(state.active) || state.remoteBusy || state.creating) return;
@@ -396,7 +398,7 @@
         state.view += 1;
         history.replaceState(null, "", `${location.pathname}?session=${id}`);
       }
-    } catch (error) { notice(error.message); state.creating = false; updateComposer(); return; }
+    } catch (error) { notice(error.message); voiceHooks?.onError?.(error); state.creating = false; updateComposer(); return; }
     state.creating = false;
     const pending = { content, images, requestId: retry?.requestId || crypto.randomUUID(), answer: "", controller: new AbortController(), reveal: new window.CareerTyping.TextReveal() };
     state.pending.set(id, pending);
@@ -425,11 +427,13 @@
         if (event.type === "context" && state.active === id) {
           notice("正在等待模型回复…");
           $("contextStatus").textContent = `本轮已提供 ${event.source_count} 项资料、${event.memory_count} 条记忆 · 查看详情`;
+          voiceHooks?.onContext?.(event);
         }
         if (event.type === "error") throw new Error(event.message);
         if (event.type === "done") done = true;
         if (event.type === "delta") {
           pending.answer += event.text;
+          voiceHooks?.onDelta?.(event.text, pending.answer);
           if (state.active === id) {
             notice();
             renderStream();
@@ -450,9 +454,11 @@
         }
       } finally { await reader.cancel().catch(() => {}); }
       if (!done) throw new Error("连接中断，请重试上一条消息。");
+      voiceHooks?.onDone?.(pending.answer);
       await drainReply(id, pending);
     } catch (error) {
-      state.retries.set(id, { content, requestId: pending.requestId, images });
+      if (error.name !== "AbortError") state.retries.set(id, { content, requestId: pending.requestId, images });
+      voiceHooks?.onError?.(error);
       if (state.active === id) notice(error.name === "AbortError" ? "已停止回复，可以重试或发送新消息。" : error.message);
     } finally {
       pending.flushReveal?.();
@@ -792,7 +798,241 @@
     finally { $("loadEarlier").disabled = false; }
   });
   document.querySelectorAll("[data-prompt]").forEach((button) => button.addEventListener("click", () => { $("chatInput").value = button.dataset.prompt; $("chatInput").dispatchEvent(new Event("input")); $("chatInput").focus(); }));
-  window.addEventListener("pagehide", () => { finishSession(state.active, true); for (const pending of state.pending.values()) pending.controller.abort(); });
+  // --- GPT-style Real-Time Voice Mode ---
+  let voiceSession = null;
+  let chatVoiceMode = "natural";
+  let chatVoiceNoiseFilter = true;
+  let activeAssistantSubtitle = null;
+  const VOICE_LABELS = {
+    idle: "语音待机",
+    listening: "正在聆听 · 说完自动回应",
+    user_speaking: "正在听你说…",
+    thinking: "正在思考…",
+    speaking: "AI 回答中 · 随时开口可打断",
+    muted: "已静音",
+    error: "麦克风暂不可用",
+  };
+
+  function setChatVoiceUi(stateName) {
+    const shell = $("voiceShell");
+    if (shell) shell.dataset.voiceState = stateName || "idle";
+    const status = $("voiceStateText");
+    if (status) status.textContent = VOICE_LABELS[stateName] || "语音对话中";
+    const muteBtn = $("voiceMuteBtn");
+    if (muteBtn) muteBtn.textContent = voiceSession?.muted ? "取消静音" : "静音";
+    const turnBtn = $("voiceTurnBtn");
+    if (turnBtn) {
+      turnBtn.disabled = Boolean(voiceSession?.muted);
+      turnBtn.textContent = (stateName === "speaking" || stateName === "thinking") ? "打断 AI" : "说完了";
+    }
+  }
+
+  function appendVoiceSubtitle(role, text, tag = "") {
+    const list = $("voiceSubtitles");
+    if (!list) return null;
+    const item = document.createElement("div");
+    item.className = `voice-sub-item ${role}`;
+    if (tag) {
+      const label = document.createElement("span");
+      label.className = "voice-sub-tag";
+      label.textContent = tag;
+      item.append(label);
+    }
+    const bubble = document.createElement("p");
+    bubble.className = "voice-sub-bubble";
+    bubble.textContent = text;
+    item.append(bubble);
+    list.append(item);
+    list.scrollTop = list.scrollHeight;
+    return bubble;
+  }
+
+  function syncVoiceHistoryPreview() {
+    const list = $("voiceSubtitles");
+    if (!list) return;
+    list.replaceChildren();
+    const recent = state.messages.slice(-6);
+    if (!recent.length) {
+      appendVoiceSubtitle("assistant", "你好，直接开口说出你想聊的职业问题，我会在你说完后回应；我说话时你也可以随时打断提出新想法。");
+      return;
+    }
+    for (const msg of recent) {
+      appendVoiceSubtitle(msg.role === "user" ? "user" : "assistant", msg.content || "");
+    }
+  }
+
+  function stopChatVoice() {
+    if (voiceSession) {
+      voiceSession.stop();
+      voiceSession = null;
+    }
+    activeAssistantSubtitle = null;
+    if (state.active && state.pending.has(state.active)) {
+      state.pending.get(state.active)?.controller.abort();
+    }
+    const interim = $("voiceInterim");
+    if (interim) { interim.textContent = ""; interim.hidden = true; }
+    const noiseChip = $("voiceNoiseCounter");
+    if (noiseChip) { noiseChip.textContent = ""; noiseChip.hidden = true; }
+    const orb = $("voiceOrb");
+    if (orb) orb.style.setProperty("--voice-level", "0");
+    $("voiceBars")?.querySelectorAll("span").forEach((bar) => { bar.style.height = "4px"; });
+    setChatVoiceUi("idle");
+  }
+
+  async function openChatVoice() {
+    if (!state.configured) {
+      toast("请先配置对话模型后再开启语音对话。");
+      return;
+    }
+    if (!window.CareerVoiceEngine) {
+      toast("语音引擎尚未加载，请刷新页面重试。");
+      return;
+    }
+    const dialog = $("voiceDialog");
+    if (!dialog) return;
+    const badge = $("voiceContextBadge");
+    if (badge) badge.textContent = $("headerMemoryLabel")?.textContent || "已连接工作区资料与记忆";
+    syncVoiceHistoryPreview();
+    if (!dialog.open) dialog.showModal();
+
+    stopChatVoice();
+    const barsNodes = [...($("voiceBars")?.querySelectorAll("span") || [])];
+    const orb = $("voiceOrb");
+
+    const session = new window.CareerVoiceEngine.CareerVoiceSession({
+      mode: chatVoiceMode,
+      noiseFilterEnabled: chatVoiceNoiseFilter,
+      bargeInEnabled: true,
+      onStateChange: (nextState) => setChatVoiceUi(nextState),
+      onLevel: (level, bars) => {
+        if (orb) orb.style.setProperty("--voice-level", String(Number(level || 0).toFixed(3)));
+        for (let i = 0; i < barsNodes.length; i += 1) {
+          barsNodes[i].style.height = `${Math.round(4 + (bars[i] || 0) * 20)}px`;
+        }
+      },
+      onInterimTranscript: (text) => {
+        const interim = $("voiceInterim");
+        if (!interim) return;
+        interim.textContent = text ? `“${text}”` : "";
+        interim.hidden = !text;
+      },
+      onNoiseFiltered: (count) => {
+        const chip = $("voiceNoiseCounter");
+        if (!chip) return;
+        chip.textContent = `已过滤杂音 ${count} 次`;
+        chip.hidden = false;
+      },
+      onBargeIn: () => {
+        if (state.active && state.pending.has(state.active)) {
+          state.pending.get(state.active)?.controller.abort();
+        }
+        if (activeAssistantSubtitle) {
+          const note = activeAssistantSubtitle.textContent.trim();
+          if (note && !note.endsWith("（已打断）")) {
+            activeAssistantSubtitle.textContent = `${note}（已打断）`;
+          }
+          activeAssistantSubtitle = null;
+        }
+        const status = $("voiceStateText");
+        if (status) status.textContent = "已打断 · 请继续说你的想法";
+      },
+      onUserUtterance: (utterance) => {
+        if (!voiceSession?.active) return;
+        appendVoiceSubtitle("user", utterance.text, utterance.interrupted ? "打断插话" : "");
+        const spokenSnippet = (utterance.interruptedAssistantText || "").slice(-120);
+        const promptContent = utterance.interrupted && spokenSnippet
+          ? `（我在你说到「${spokenSnippet}」时打断并补充新看法，请直接承接我的观点简洁口语化回应，不要重复刚才的内容）：${utterance.text}`
+          : utterance.text;
+        voiceSession.beginThinking();
+        const bubble = appendVoiceSubtitle("assistant", "…");
+        activeAssistantSubtitle = bubble;
+        void send({ content: promptContent, images: [] }, {
+          onContext: (event) => {
+            if (badge) badge.textContent = `已载入 ${event.source_count} 项资料 · ${event.memory_count} 条记忆`;
+          },
+          onDelta: (delta, full) => {
+            if (!voiceSession?.active) return;
+            if (activeAssistantSubtitle === bubble) {
+              bubble.textContent = full;
+              const list = $("voiceSubtitles");
+              if (list) list.scrollTop = list.scrollHeight;
+            }
+            voiceSession.pushAssistantDelta(delta);
+          },
+          onDone: (full) => {
+            if (!voiceSession?.active) return;
+            if (activeAssistantSubtitle === bubble) {
+              bubble.textContent = full;
+              activeAssistantSubtitle = null;
+            }
+            voiceSession.finishAssistantStream(full);
+          },
+          onError: (error) => {
+            if (error?.name === "AbortError") return;
+            if (activeAssistantSubtitle === bubble) {
+              bubble.textContent = error?.message || "暂时无法回应，请重试。";
+              activeAssistantSubtitle = null;
+            }
+            if (voiceSession?.active) setChatVoiceUi(voiceSession.muted ? "muted" : "listening");
+          },
+        });
+      },
+      onError: (message) => toast(message),
+    });
+
+    voiceSession = session;
+    try {
+      await session.start();
+      if (!window.CareerVoiceEngine.CareerVoiceSession.hasSpeechRecognition()) {
+        toast("当前浏览器不支持实时语音识别，请切换 Chrome / Edge 或使用文字输入。");
+      }
+    } catch (_) {
+      voiceSession = null;
+      setChatVoiceUi("error");
+    }
+  }
+
+  $("openVoiceChat")?.addEventListener("click", () => void openChatVoice());
+  $("voiceOrb")?.addEventListener("click", () => {
+    if (!voiceSession?.active) void openChatVoice();
+    else if (voiceSession.state === "speaking" || voiceSession.state === "thinking") voiceSession.triggerBargeIn("manual");
+    else voiceSession.commitNow();
+  });
+  $("voiceTurnBtn")?.addEventListener("click", () => voiceSession?.commitNow());
+  $("voiceMuteBtn")?.addEventListener("click", () => {
+    if (!voiceSession?.active) return;
+    voiceSession.setMuted(!voiceSession.muted);
+    setChatVoiceUi(voiceSession.state);
+  });
+  $("voiceNoiseBtn")?.addEventListener("click", () => {
+    chatVoiceNoiseFilter = !chatVoiceNoiseFilter;
+    const btn = $("voiceNoiseBtn");
+    btn.setAttribute("aria-pressed", String(chatVoiceNoiseFilter));
+    btn.textContent = chatVoiceNoiseFilter ? "降噪已开" : "降噪已关";
+    voiceSession?.setNoiseFilter(chatVoiceNoiseFilter);
+  });
+  document.querySelectorAll("[data-chat-voice-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      chatVoiceMode = btn.dataset.chatVoiceMode || "natural";
+      document.querySelectorAll("[data-chat-voice-mode]").forEach((node) => {
+        node.setAttribute("aria-pressed", String(node === btn));
+      });
+      voiceSession?.setMode(chatVoiceMode);
+    });
+  });
+  $("voiceRememberBtn")?.addEventListener("click", async () => {
+    if (!state.active) { toast("先聊一轮再整理记忆吧。"); return; }
+    try {
+      await api(`/api/chat/sessions/${state.active}/finish`, { method: "POST" });
+      toast("已安排整理本次语音对话的有效记忆");
+    } catch (error) { toast(error.message); }
+  });
+  $("voiceCloseBtn")?.addEventListener("click", () => $("voiceDialog")?.close());
+  $("closeVoiceX")?.addEventListener("click", () => $("voiceDialog")?.close());
+  $("voiceDialog")?.addEventListener("close", () => stopChatVoice());
+
+  window.addEventListener("pagehide", () => { stopChatVoice(); finishSession(state.active, true); for (const pending of state.pending.values()) pending.controller.abort(); });
   document.addEventListener("keydown", (event) => { if (event.key === "Escape") sidebar(false); });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {

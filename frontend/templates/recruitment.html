@@ -20,8 +20,8 @@
     <script src="{{ url_for('static', filename='rp/greeting-review-deliver.js') }}" defer></script>
     <script src="{{ url_for('static', filename='rp/combat-room.js') }}" defer></script>
 </head>
-<body class="rp-page-body">
-    {% with recruitment_nav = true %}{% include "partials/workspace_topbar.html" %}{% endwith %}
+<body class="rp-page-body{{ ' rp-embedded' if embed else '' }}">
+    {% if not embed %}{% with recruitment_nav = true %}{% include "partials/workspace_topbar.html" %}{% endwith %}{% endif %}
     <script type="application/json" id="rpMeta">{{ {
         'profiles': profiles,
         'sources': sources,
@@ -240,5 +240,27 @@
     </div>
 
     <div id="rpToasts" class="rp-toasts" role="status" aria-live="polite"></div>
+    {% if embed %}
+    <script>
+      (function () {
+        document.addEventListener("click", function (event) {
+          var link = event.target && event.target.closest ? event.target.closest("a[href]") : null;
+          if (!link || link.target || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          var href = link.getAttribute("href") || "";
+          if (/^\/(system-settings|user-center|assistant|main\.html)/.test(href) && window.top && window.top !== window) {
+            event.preventDefault();
+            window.top.location.href = link.href;
+          }
+        });
+        window.__applyRecruitmentQuery = function (q) {
+          var input = document.getElementById("rpSearch");
+          if (!input) return false;
+          input.value = String(q || "").trim();
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          return true;
+        };
+      })();
+    </script>
+    {% endif %}
 </body>
 </html>

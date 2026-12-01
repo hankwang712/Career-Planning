@@ -165,10 +165,24 @@ if (typeof window !== "undefined") {
 }
 
 const _originalShowSection = showSection;
+let _dashboardNewsAnimated = false;
 
-showSection = function(sectionId) {
-  _originalShowSection(sectionId);
-  if (sectionId === "dashboard") {
+showSection = function(sectionId, options) {
+  _originalShowSection(sectionId, options);
+  if (sectionId === "dashboard" && !_dashboardNewsAnimated) {
+    _dashboardNewsAnimated = true;
     requestAnimationFrame(initCareerNewsGsapAnimations);
   }
 };
+
+document.addEventListener("DOMContentLoaded", () => {
+  const searchForm = document.querySelector("form.dashboard-job-search");
+  if (searchForm && document.getElementById("jobsWorkspaceFrame")) {
+    searchForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const input = /** @type {HTMLInputElement | null} */ (searchForm.querySelector('input[name="q"]'));
+      const query = (input?.value || "").trim();
+      showSection("jobs", { query });
+    });
+  }
+});

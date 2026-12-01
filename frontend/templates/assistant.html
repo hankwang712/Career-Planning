@@ -13,6 +13,7 @@
     <script src="{{ url_for('static', filename='auth-security.js') }}" defer></script>
     <script src="{{ url_for('static', filename='chat-markdown.js') }}" defer></script>
     <script src="{{ url_for('static', filename='chat-typing.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='voice-engine.js') }}" defer></script>
     <script src="{{ url_for('static', filename='assistant.js') }}" defer></script>
   </head>
 <body>
@@ -28,6 +29,7 @@
         <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></symbol>
         <symbol id="i-memory" viewBox="0 0 24 24"><path d="M9 4a3 3 0 0 0-5 3 4 4 0 0 0-1 7 4 4 0 0 0 6 5 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3Zm6 0a3 3 0 0 1 5 3 4 4 0 0 1 1 7 4 4 0 0 1-6 5 3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Z"/><path d="M5 10h3m8 0h3M7 16h2m6 0h2"/></symbol>
         <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></symbol>
+        <symbol id="i-voice" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></symbol>
     </svg>
     <button class="sidebar-scrim" id="sidebarScrim" aria-label="关闭会话列表" hidden></button>
     <aside class="chat-sidebar" id="chatSidebar" aria-label="聊天会话">
@@ -78,7 +80,7 @@
                 <div class="composer-row">
                 <button class="attach-image" id="attachImage" type="button" aria-label="上传图片" title="上传图片"><svg><use href="#i-plus"/></svg></button>
                 <textarea id="chatInput" rows="1" maxlength="12000" placeholder="发送消息，或添加图片…" autocomplete="off"></textarea>
-                <div class="composer-tools"><div><span class="input-shortcut">Enter 发送 · Shift + Enter 换行</span><button class="stop-button" id="stopReply" type="button" hidden>停止</button><button class="send-button" id="sendMessage" type="submit" aria-label="发送消息" disabled><svg><use href="#i-arrow"/></svg></button></div></div>
+                <div class="composer-tools"><div><span class="input-shortcut">Enter 发送 · Shift + Enter 换行</span><button class="stop-button" id="stopReply" type="button" hidden>停止</button><button class="voice-launch-button" id="openVoiceChat" type="button" aria-label="开启实时语音对话" title="实时语音对话 · 自动降噪、随时打断"><svg><use href="#i-voice"/></svg></button><button class="send-button" id="sendMessage" type="submit" aria-label="发送消息" disabled><svg><use href="#i-arrow"/></svg></button></div></div>
                 </div>
             </form>
             <button type="button" class="context-status" id="contextStatus">查看助手当前了解的资料与记忆</button>
@@ -113,6 +115,52 @@
     </dialog>
     <dialog class="action-dialog" id="actionDialog" aria-labelledby="actionTitle">
         <form id="actionForm"><h2 id="actionTitle"></h2><p id="actionDescription"></p><input id="actionInput" maxlength="80" autocomplete="off" aria-label="对话标题"><div class="action-buttons"><button id="cancelAction" type="button">取消</button><button id="confirmAction" type="submit">确定</button></div></form>
+    </dialog>
+    <dialog class="voice-dialog" id="voiceDialog" aria-labelledby="voiceDialogTitle">
+        <div class="voice-shell" id="voiceShell" data-voice-state="idle">
+            <header class="voice-header">
+                <div class="voice-header-left">
+                    <h2 id="voiceDialogTitle">实时语音对话</h2>
+                    <span class="voice-context-pill" id="voiceContextBadge">已连接工作区资料与记忆</span>
+                </div>
+                <div class="voice-header-right">
+                    <div class="voice-segmented" role="group" aria-label="对话节奏">
+                        <button type="button" data-chat-voice-mode="natural" aria-pressed="true">自然对话</button>
+                        <button type="button" data-chat-voice-mode="thoughtful" aria-pressed="false">面试思考</button>
+                    </div>
+                    <button type="button" class="voice-pill-btn" id="voiceNoiseBtn" aria-pressed="true" title="自动过滤风扇、键盘等外部杂音">降噪已开</button>
+                    <button type="button" class="icon-button voice-close-x" id="closeVoiceX" aria-label="关闭语音对话"><svg><use href="#i-close"/></svg></button>
+                </div>
+            </header>
+
+            <div class="voice-stage-body">
+                <button type="button" class="voice-orb" id="voiceOrb" aria-label="点击打断或交麦">
+                    <span class="voice-orb-ring"></span>
+                    <span class="voice-orb-ring outer"></span>
+                    <span class="voice-orb-core"></span>
+                </button>
+                <div class="voice-bars" id="voiceBars" aria-hidden="true">
+                    <span></span><span></span><span></span><span></span>
+                    <span></span><span></span><span></span><span></span>
+                    <span></span><span></span><span></span><span></span>
+                    <span></span><span></span><span></span><span></span>
+                </div>
+                <div class="voice-status-row">
+                    <strong id="voiceStateText" aria-live="polite">正在准备麦克风…</strong>
+                    <span id="voiceNoiseCounter" class="voice-noise-chip" hidden></span>
+                </div>
+                <p id="voiceInterim" class="voice-interim" aria-live="polite" hidden></p>
+            </div>
+
+            <div class="voice-subtitles" id="voiceSubtitles" aria-label="实时语音字幕"></div>
+
+            <footer class="voice-dock">
+                <button type="button" class="voice-dock-btn" id="voiceMuteBtn">静音</button>
+                <button type="button" class="voice-dock-btn primary" id="voiceTurnBtn">说完了</button>
+                <button type="button" class="voice-dock-btn" id="voiceRememberBtn" title="将本次语音要点整理进长期记忆">整理记忆</button>
+                <button type="button" class="voice-dock-btn danger" id="voiceCloseBtn">结束语音</button>
+            </footer>
+        </div>
     </dialog>
     <div class="toast" id="toast" role="status" hidden></div>
     {% include "partials/workspace_console.html" %}

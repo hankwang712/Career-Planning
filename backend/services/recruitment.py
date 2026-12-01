@@ -377,6 +377,7 @@ def page():
     unsupported = {city: {source: SOURCES[source][0] for source in CHROME_SOURCES if not supports_city(source, city)}
                    for city in CITIES}
     return render_template("recruitment.html", initial_user=_public_user(user),
+                           embed=(request.args.get("embed") == "1"),
                            sources=SOURCES, city_catalog=CITY_CATALOG, unsupported_cities=unsupported,
                            boss_local=local_desktop_request(),
                            chrome_available=use_local_chrome(), chrome_sources=CHROME_SOURCES,

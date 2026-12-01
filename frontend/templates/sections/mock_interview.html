@@ -159,24 +159,45 @@
 
     <section id="miRoom" class="mi-grid mi-room" aria-label="面试间" hidden>
         <div class="mi-room-main">
-            <div class="mi-card mi-room-stage">
-                <div class="mi-stage mi-cover" id="miAvatar" aria-hidden="true">
-                    {% set avatar_videos = (
-                        ('idle', url_for('static', filename='assets/interviewer-idle.mp4')),
-                        ('speaking', url_for('static', filename='assets/interviewer-speaking.mp4')),
-                        ('listening', url_for('static', filename='assets/interviewer-listening.mp4'))
-                    ) %}
-                    {% for state, video_url in avatar_videos %}
-                    <video class="mi-avatar-video" data-avatar-state="{{ state }}" data-src="{{ video_url }}"
-                           preload="none" muted loop playsinline></video>
-                    {% endfor %}
-                    <span class="mi-avatar-mark">AI</span>
+            <div class="mi-card mi-voice-stage" id="miVoiceStage" data-voice-state="idle">
+                <div class="mi-voice-top">
+                    <div class="mi-voice-context" id="miVoiceContext"></div>
+                    <div class="mi-voice-switches">
+                        <div class="mi-segmented" role="group" aria-label="对话节奏">
+                            <button type="button" data-voice-mode="thoughtful" aria-pressed="true">面试思考</button>
+                            <button type="button" data-voice-mode="natural" aria-pressed="false">自然对话</button>
+                        </div>
+                        <button type="button" class="mi-pill-toggle" id="miNoiseToggle" aria-pressed="true" title="自动过滤风扇、键盘等环境杂音">降噪已开</button>
+                    </div>
                 </div>
-                <div class="mi-stage-caption">
-                    <strong>AI 面试官</strong>
-                    <span id="miInterviewerStatus" aria-live="polite">待作答</span>
+
+                <div class="mi-voice-center">
+                    <button type="button" class="mi-orb-button" id="miVoiceOrb" aria-label="开启或打断语音对话">
+                        <span class="mi-orb-ring"></span>
+                        <span class="mi-orb-ring mi-orb-ring-outer"></span>
+                        <span class="mi-orb-core"></span>
+                    </button>
+                    <div class="mi-voice-bars" id="miVoiceBars" aria-hidden="true">
+                        <span></span><span></span><span></span><span></span>
+                        <span></span><span></span><span></span><span></span>
+                        <span></span><span></span><span></span><span></span>
+                        <span></span><span></span><span></span><span></span>
+                    </div>
+                    <div class="mi-voice-state-line">
+                        <strong id="miInterviewerStatus" aria-live="polite">语音待机</strong>
+                        <span id="miVoiceNoiseMeta" class="mi-voice-noise-meta" hidden></span>
+                    </div>
+                    <p id="miVoiceLiveCaption" class="mi-voice-live-caption" aria-live="polite" hidden></p>
+                    <div class="mi-voice-controls">
+                        <button type="button" class="mi-button mi-primary" id="miVoiceToggle">开启语音对话</button>
+                        <button type="button" class="mi-button mi-secondary" id="miVoiceTurnAction" hidden>说完了</button>
+                        <button type="button" class="mi-button mi-secondary" id="miVoiceMute" hidden>静音</button>
+                    </div>
                 </div>
+
+                <div class="mi-voice-feed" id="miVoiceFeed" aria-label="实时语音对话记录" hidden></div>
             </div>
+
             <form class="mi-card mi-answer" id="miAnswerForm">
                 <div class="mi-question-head">
                     <span class="mi-tag" id="miQuestionLabel"></span>
@@ -188,37 +209,39 @@
                     <summary>查看上次的改写</summary>
                     <p id="miGuideText" class="mi-pre"></p>
                 </details>
-                <label for="miAnswer">作答文本 / 转写</label>
-                <textarea id="miAnswer" rows="5" maxlength="5000" placeholder="输入回答，或录制后在此核对转写"></textarea>
+                <label for="miAnswer">作答文本 / 语音汇总</label>
+                <textarea id="miAnswer" rows="4" maxlength="5000" placeholder="开启上方语音对话自动汇总，或直接在此输入文字作答"></textarea>
                 <div id="miDraftPlayback" hidden></div>
                 <div class="mi-actions mi-answer-actions">
                     <button type="button" class="mi-button mi-secondary" id="miDiscard" hidden>重新录制</button>
-                    <button type="submit" class="mi-button mi-primary" id="miSubmit">提交回答</button>
+                    <button type="submit" class="mi-button mi-primary" id="miSubmit">提交本题</button>
                 </div>
             </form>
         </div>
 
         <div class="mi-room-side">
-            <section class="mi-card mi-devices">
-                <h2>录制设备</h2>
-                <label class="mi-input-row"><input type="checkbox" id="miCamera"> 同时录制摄像头</label>
-                <label class="mi-input-row"><input type="checkbox" id="miAsr"> 自动语音转写</label>
-                <p class="mi-muted">{% if server_asr %}开启转写会使用浏览器识别服务，必要时将录制发送至已配置的转写服务。{% else %}开启转写时，语音可能由浏览器的识别服务处理。{% endif %}录制在工作区保留 7 天。</p>
-                <video id="miDevicePreview" aria-label="摄像头预览" autoplay muted playsinline hidden></video>
-                <div class="mi-actions mi-device-actions">
-                    <button class="mi-button mi-secondary" type="button" id="miCheck">检测设备</button>
-                    <button class="mi-button mi-secondary" type="button" id="miRecord">开始录制</button>
-                    <button class="mi-button mi-secondary" type="button" id="miPause" hidden>暂停</button>
-                </div>
-                <p id="miDeviceStatus" class="mi-muted" role="status" hidden></p>
-                <p class="mi-timer" id="miTimer" hidden></p>
-            </section>
             <section class="mi-card mi-progress">
                 <h2>面试进度</h2>
                 <progress id="miProgress" value="0" max="1" aria-label="已答题量"></progress>
                 <ol id="miQuestionList"></ol>
                 <button class="mi-button mi-secondary" type="button" id="miFinish">结束并复盘</button>
             </section>
+            <details class="mi-card mi-devices mi-devices-fold">
+                <summary>音视频留档录制</summary>
+                <div class="mi-devices-body">
+                    <label class="mi-input-row"><input type="checkbox" id="miCamera"> 同时录制摄像头</label>
+                    <label class="mi-input-row"><input type="checkbox" id="miAsr"> 自动语音转写</label>
+                    <p class="mi-muted">{% if server_asr %}开启转写会使用浏览器识别服务，必要时将录制发送至已配置的转写服务。{% else %}开启转写时，语音可能由浏览器的识别服务处理。{% endif %}录制在工作区保留 7 天。</p>
+                    <video id="miDevicePreview" aria-label="摄像头预览" autoplay muted playsinline hidden></video>
+                    <div class="mi-actions mi-device-actions">
+                        <button class="mi-button mi-secondary" type="button" id="miCheck">检测设备</button>
+                        <button class="mi-button mi-secondary" type="button" id="miRecord">开始录制</button>
+                        <button class="mi-button mi-secondary" type="button" id="miPause" hidden>暂停</button>
+                    </div>
+                    <p id="miDeviceStatus" class="mi-muted" role="status" hidden></p>
+                    <p class="mi-timer" id="miTimer" hidden></p>
+                </div>
+            </details>
         </div>
     </section>
 

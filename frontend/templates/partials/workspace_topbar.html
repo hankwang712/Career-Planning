@@ -24,13 +24,13 @@
                     </svg>
                     首页
                 {% if recruitment_nav %}</a>{% else %}</button>{% endif %}
-                <a href="{{ url_for('recruitment.page') }}" data-section="jobs"{% if recruitment_nav %} aria-current="page"{% endif %} class="nav-item{{ ' active' if recruitment_nav else '' }} px-5 py-2.5 rounded-xl text-[15px] font-semibold transition-all whitespace-nowrap flex-shrink-0">
+                {% if recruitment_nav %}<a href="{{ url_for('recruitment.page') }}" aria-current="page" class="nav-item active px-5 py-2.5 rounded-xl text-[15px] font-semibold transition-all whitespace-nowrap flex-shrink-0"{% else %}<button type="button" onclick="showSection('jobs')" aria-controls="jobs" class="nav-item px-5 py-2.5 rounded-xl text-[15px] font-semibold transition-all whitespace-nowrap flex-shrink-0"{% endif %} data-section="jobs">
                     <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <circle cx="11" cy="11" r="7"></circle>
                         <path d="m20 20-4.2-4.2"></path>
                     </svg>
                     岗位探索
-                </a>
+                {% if recruitment_nav %}</a>{% else %}</button>{% endif %}
                 {% if recruitment_nav %}<a href="{{ url_for('site.index', _anchor='profile') }}"{% else %}<button type="button" onclick="showSection('profile')"{% endif %} data-section="profile" class="nav-item px-5 py-2.5 rounded-xl text-[15px] font-semibold transition-all whitespace-nowrap flex-shrink-0">
                     <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
